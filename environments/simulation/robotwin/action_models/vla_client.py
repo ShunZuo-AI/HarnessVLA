@@ -8,7 +8,7 @@ import os
 from typing import Any
 import numpy as np
 from environments.simulation.robotwin.robot_observations.read_robot_observation import physical_observation
-from harnessvla.robots.components.am_client_base import BaseVLAClient
+from harnessvla.action_models.am_client_base import BaseVLAClient
 
 
 class LingBotWebSocketTransport:

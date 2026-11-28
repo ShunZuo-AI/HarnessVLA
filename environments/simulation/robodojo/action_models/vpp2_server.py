@@ -13,7 +13,7 @@ import numpy as np
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
-from harnessvla.robots.components.am_facade_base import BaseVLAFacade
+from harnessvla.action_models.am_facade_base import BaseVLAFacade
 
 
 def model_paths(model_path: str | Path | None) -> dict[str, Path]:

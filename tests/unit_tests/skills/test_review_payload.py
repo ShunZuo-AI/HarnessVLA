@@ -27,7 +27,7 @@ Failed startup leaks an owned env daemon.
 
 | ID | Severity | Category | Location | Summary | Status | Posted |
 |---|---|---|---|---|---|---|
-| F1 | major | correctness | `harnessvla/robots/manage_robot_services.py:42` | Startup failure leaks env daemon | confirmed | here |
+| F1 | major | correctness | `harnessvla/environment_runtime/manage_robot_services.py:42` | Startup failure leaks env daemon | confirmed | here |
 
 #### F1 · major · correctness: Failed startup leaks an owned daemon
 
@@ -35,7 +35,7 @@ Failed startup leaks an owned env daemon.
 
 Suggested fix: pass `daemons` to `try_spawn_server` before waiting for readiness.
 
-Evidence: `harnessvla/robots/manage_robot_services.py:42` returns without calling `stop_owned_daemons`.
+Evidence: `harnessvla/environment_runtime/manage_robot_services.py:42` returns without calling `stop_owned_daemons`.
 """
 
 body_with_inline = """\

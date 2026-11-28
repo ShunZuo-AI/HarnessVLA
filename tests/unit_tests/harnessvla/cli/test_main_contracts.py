@@ -13,8 +13,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 import pytest
+from harnessvla.environment_runtime import RunConfig
 from harnessvla.planner.check_model_connection import EXTERNALLY_CONFIGURED_PLANNERS
-from harnessvla.robots import RunConfig
 from harnessvla.utils.mcp_servers import McpServerSpec
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -399,8 +399,8 @@ def test_full_cli_exploration_finalizes_memory_without_starting_gpu_runtime(
 ) -> None:
     cli = cli_module()
     from harnessvla.dashboard.dashboard_events import NullDashboardEventSink
+    from harnessvla.environment_runtime import PromptBundle, RobotSpec, RunConfig
     from harnessvla.planner.planner_interface import PlannerResult
-    from harnessvla.robots import PromptBundle, RobotSpec, RunConfig
     from harnessvla.session import EnvState
     from harnessvla.tools import Toolkit
     from harnessvla.tools import shared_planner_tools as common
@@ -628,9 +628,9 @@ def test_full_cli_calls_robot_result_finalizer_without_robot_special_case(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, planner_name: str, planner_error: str | None, record_trajectory: bool
 ) -> None:
     command_line = cli_module()
+    from harnessvla.environment_runtime import PromptBundle, RobotSpec, RunConfig
     from harnessvla.evaluation import RunFinalizationContext, write_json_atomic
     from harnessvla.planner.planner_interface import PlannerResult
-    from harnessvla.robots import PromptBundle, RobotSpec, RunConfig
     from harnessvla.session import EnvState
 
     captured: list[RunFinalizationContext] = []
@@ -788,7 +788,7 @@ def test_full_cli_calls_robot_result_finalizer_without_robot_special_case(
 def test_prompt_hook_failure_stops_the_started_runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """运行时初始化后执行钩子，随后由主循环负责清理。"""
     command_line = cli_module()
-    from harnessvla.robots import PromptBundle, RobotSpec, RunConfig
+    from harnessvla.environment_runtime import PromptBundle, RobotSpec, RunConfig
 
     class FakeDaemon:
         stopped = False

@@ -8,10 +8,10 @@ Offline contracts for calibrated measurements, target identity and passive views
 from types import SimpleNamespace
 import numpy as np
 import pytest
-from harnessvla.robots.components.molmo_client import MolmoResult
-from harnessvla.robots.components.sam3_client import Sam3Result
 from harnessvla.session import EnvState
 from harnessvla.tools import ToolResult
+from harnessvla.visual_perception.molmo_client import MolmoResult
+from harnessvla.visual_perception.sam3_client import Sam3Result
 from toolkits.camera_observation_types import GeometryObservation
 from toolkits.geometry.combine_camera_views import observe_with_alternatives
 from toolkits.geometry.geometry_tool import GeometryTool

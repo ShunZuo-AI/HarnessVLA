@@ -9,7 +9,7 @@ from pydantic import BaseModel, FiniteFloat, PositiveInt
 from pydantic_ai import Agent, BinaryContent
 from pydantic_ai.messages import ModelResponse, ToolCallPart, UserPromptPart
 from pydantic_ai.models.function import FunctionModel
-from harnessvla.robots.components.molmo_client import MolmoResult
+from harnessvla.visual_perception.molmo_client import MolmoResult
 
 
 class VisualGrounder(Protocol):

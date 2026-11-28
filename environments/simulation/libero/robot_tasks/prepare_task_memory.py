@@ -13,9 +13,9 @@ import shutil
 import tempfile
 from pathlib import Path, PurePosixPath
 import huggingface_hub
+from harnessvla.environment_runtime.robot_spec import RunConfig
 from harnessvla.memory.download_robot_memory import parse_dataset_reference
 from harnessvla.memory.select_memory_version import select_model_version
-from harnessvla.robots.robot_spec import RunConfig
 from harnessvla.utils.project_paths_and_devices import get_memory_dir
 from harnessvla.utils.run_logging import get_logger
 

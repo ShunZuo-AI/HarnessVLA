@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 import numpy as np
-from harnessvla.robots.components.am_client_base import BaseVLAClient
+from harnessvla.action_models.am_client_base import BaseVLAClient
 
 ACTION_HORIZON = 32
 REPLAN_STEPS = 24

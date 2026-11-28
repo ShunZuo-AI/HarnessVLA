@@ -223,7 +223,7 @@ def test_configured_chunk_length_is_checked_before_execution(tmp_path):
 def test_dual_franka_spawns_shared_vla_server(monkeypatch, tmp_path):
     from unittest.mock import Mock
     from environments.real_world.dual_franka import register_robot_environment as robot_spec
-    from harnessvla.robots.components import am_runtime
+    from harnessvla.action_models import am_runtime
     from tests.e2e_tests.dual_franka.dual_franka_vla import build_parser
 
     command_line_options = build_parser().parse_args(["--vla-model-path", "/checkpoint", "--vla-repo-id", "test/data", "--vla-cuda-device", "2"])
@@ -233,7 +233,7 @@ def test_dual_franka_spawns_shared_vla_server(monkeypatch, tmp_path):
     monkeypatch.setattr(robot_spec, "HttpRpcClient", Mock())
     robot_spec.start_policy_server(command_line_options, tmp_path)
     command = factory.call_args.kwargs["cmd"]
-    assert command[1:5] == ["-m", "harnessvla.robots.components.pi05_vla_server", "--embodiment", "dual_franka"]
+    assert command[1:5] == ["-m", "harnessvla.action_models.pi05_vla_server", "--embodiment", "dual_franka"]
     assert command[command.index("--repo-id") + 1] == "test/data"
     assert command[command.index("--model-path") + 1] == "/checkpoint"
     assert factory.call_args.kwargs["env_overrides"]["CUDA_VISIBLE_DEVICES"] == "2"

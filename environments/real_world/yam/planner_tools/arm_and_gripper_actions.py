@@ -11,7 +11,7 @@ from environments.real_world.yam.robot_connection_and_control.correct_joint_posi
 from environments.real_world.yam.robot_connection_and_control.robot_action_and_state_formats import model_spec, validate_actions
 from environments.real_world.yam.robot_connection_and_control.robot_command_client import YamEnvClient
 from environments.real_world.yam.robot_tasks.robot_task_descriptions import classify_episode
-from harnessvla.robots.components.am_client_base import BaseVLAClient
+from harnessvla.action_models.am_client_base import BaseVLAClient
 
 
 def quat_angle_rad(left: np.ndarray, right: np.ndarray) -> float:

@@ -24,13 +24,13 @@ from mcp.server.lowlevel import Server
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from pydantic_ai.messages import BinaryContent
 from harnessvla.dashboard.dashboard_events import NullDashboardEventSink
+from harnessvla.environment_runtime.discover_robot_environments import get_toolkit
+from harnessvla.environment_runtime.robot_spec import RunConfig
 from harnessvla.memory.task_memory_manager import MemoryManager
 from harnessvla.planner.api_loop import HarnessToolkit
 from harnessvla.planner.claude_code import build_harnessvla_server
 from harnessvla.planner.gemini_cli import write_settings as write_gemini_settings
 from harnessvla.planner.utils.http_mcp_server import HttpMcpServer
-from harnessvla.robots.discover_robot_environments import get_toolkit
-from harnessvla.robots.robot_spec import RunConfig
 from harnessvla.session import EnvState
 from harnessvla.tools.declare_planner_tools import MAX_TOOL_TEXT_BYTES, ToolResult, tool
 from harnessvla.tools.mcp_tools import call_timeout_s, list_remote_tools, mcp_tool_name
@@ -292,7 +292,7 @@ def test_get_toolkit_auto_registers_run_config_mcp_servers(monkeypatch: pytest.M
 
     with running_mcp_server(tools, handle) as (url, _):
         fake_robot = SimpleNamespace(get_toolkit=lambda **kwargs: RecordingToolkit(tmp_path))
-        monkeypatch.setattr("harnessvla.robots.discover_robot_environments.resolve_robot", lambda name: fake_robot)
+        monkeypatch.setattr("harnessvla.environment_runtime.discover_robot_environments.resolve_robot", lambda name: fake_robot)
         config = RunConfig(recipe_tag="run", output_dir=tmp_path, prompt_vars={}, task_desc={}, mcp_servers=(McpServerSpec(name="sensor", url=url),))
         tk = get_toolkit("fake", config=config)
         assert "sensor__read_temp" in {t.name for t in tk.list_tools()}
@@ -522,14 +522,18 @@ def test_get_toolkit_closes_toolkit_when_mcp_registration_fails(monkeypatch: pyt
 
         # Normal failure path closes the constructed toolkit before re-raising.
         tk_ok = ClosableToolkit(tmp_path / "ok")
-        monkeypatch.setattr("harnessvla.robots.discover_robot_environments.resolve_robot", lambda name: SimpleNamespace(get_toolkit=lambda **kwargs: tk_ok))
+        monkeypatch.setattr(
+            "harnessvla.environment_runtime.discover_robot_environments.resolve_robot", lambda name: SimpleNamespace(get_toolkit=lambda **kwargs: tk_ok)
+        )
         with pytest.raises(ValueError, match="did not expose tool\\(s\\).*missing"):
             get_toolkit("fake", config=config)
         assert tk_ok.closed is True
 
         # Secondary cleanup failure must not mask the original MCP error.
         tk_bad = ClosableToolkit(tmp_path / "bad", fail_close=True)
-        monkeypatch.setattr("harnessvla.robots.discover_robot_environments.resolve_robot", lambda name: SimpleNamespace(get_toolkit=lambda **kwargs: tk_bad))
+        monkeypatch.setattr(
+            "harnessvla.environment_runtime.discover_robot_environments.resolve_robot", lambda name: SimpleNamespace(get_toolkit=lambda **kwargs: tk_bad)
+        )
         with pytest.raises(ValueError, match="did not expose tool\\(s\\).*missing"):
             get_toolkit("fake", config=config)
         assert tk_bad.closed is True

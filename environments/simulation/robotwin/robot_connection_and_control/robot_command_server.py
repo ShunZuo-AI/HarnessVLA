@@ -17,7 +17,7 @@ import numpy as np
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
-from harnessvla.robots.components.env_facade_base import BaseEnvFacade
+from harnessvla.environment_runtime.env_facade_base import BaseEnvFacade
 from harnessvla.utils.convert_arrays_to_numpy import to_numpy_tree
 from harnessvla.utils.run_logging import get_logger
 

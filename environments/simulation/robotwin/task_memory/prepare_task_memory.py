@@ -5,10 +5,10 @@
 
 import os
 from argparse import Namespace
+from harnessvla.environment_runtime.robot_spec import RunConfig
 from harnessvla.memory import MemoryManager
 from harnessvla.memory.download_robot_memory import cache_robot_memory_dataset
 from harnessvla.memory.select_memory_version import validate_options
-from harnessvla.robots.robot_spec import RunConfig
 from harnessvla.utils.project_paths_and_devices import get_memory_dir
 
 

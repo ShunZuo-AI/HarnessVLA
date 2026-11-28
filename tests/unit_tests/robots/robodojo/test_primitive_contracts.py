@@ -369,7 +369,7 @@ def test_segmentation_failure_keeps_manual_localization_available(toolkit_factor
 
 
 def test_segmentation_no_mask_explains_manual_fallback(toolkit_factory):
-    from harnessvla.robots.components.sam3_client import Sam3Result
+    from harnessvla.visual_perception.sam3_client import Sam3Result
 
     _, toolkit = toolkit_factory(sam3=SimpleNamespace(segment=lambda *args, **kwargs: Sam3Result(found=False, score=0.1, reason="score below threshold")))
     response = toolkit.execute_tool("segment", {"text_prompt": "bottle"})
@@ -382,7 +382,7 @@ def test_segmentation_no_mask_explains_manual_fallback(toolkit_factory):
 
 
 def test_segmentation_reports_artifact_write_failure(toolkit_factory, monkeypatch):
-    from harnessvla.robots.components.sam3_client import Sam3Result
+    from harnessvla.visual_perception.sam3_client import Sam3Result
 
     _, toolkit = toolkit_factory(sam3=SimpleNamespace(segment=lambda *args, **kwargs: Sam3Result(found=True, score=0.9, mask=np.ones((3, 3), dtype=bool))))
     monkeypatch.setattr(toolkit._state, "save", lambda *args, **kwargs: None)
@@ -612,7 +612,7 @@ def test_evaluation_references_seed_zero_without_changing_output_identity(tmp_pa
 
 def test_exploration_memory_can_be_published_and_read_by_evaluation(tmp_path, monkeypatch):
     import json
-    from harnessvla.robots.robot_spec import RunConfig
+    from harnessvla.environment_runtime.robot_spec import RunConfig
     from harnessvla.utils import run_logging as logging
 
     monkeypatch.setattr(logging, "_output_dir", tmp_path)

@@ -16,13 +16,13 @@ from typing import TYPE_CHECKING, Any, Literal
 from environments.simulation.robotwin.planner_prompts.build_planner_prompts import system_prompt, user_prompt
 from environments.simulation.robotwin.robot_observations.read_robot_observation import robotwin_cameras
 from environments.simulation.robotwin.task_memory.prepare_task_memory import prepare_memory, validate_options
+from harnessvla.action_models.am_runtime import WAM_BACKENDS, add_am_args, select_am, start_wam_service
 from harnessvla.dashboard.dashboard_configuration import DashboardSpec
 from harnessvla.dashboard.dashboard_events import DashboardEventSink, RuntimeStatusEvent
+from harnessvla.environment_runtime.manage_robot_services import stop_owned_daemons, try_spawn_server, try_wait_server
+from harnessvla.environment_runtime.prompt_bundle import PromptBundle
+from harnessvla.environment_runtime.robot_spec import RobotSpec, RunConfig
 from harnessvla.memory import MemoryManager
-from harnessvla.robots.components.am_runtime import WAM_BACKENDS, add_am_args, select_am, start_wam_service
-from harnessvla.robots.manage_robot_services import stop_owned_daemons, try_spawn_server, try_wait_server
-from harnessvla.robots.prompt_bundle import PromptBundle
-from harnessvla.robots.robot_spec import RobotSpec, RunConfig
 from harnessvla.utils.project_paths_and_devices import add_cuda_device_arg, get_memory_dir, get_repo_root, resolve_cuda_device
 
 if TYPE_CHECKING:

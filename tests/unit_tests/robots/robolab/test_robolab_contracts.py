@@ -16,13 +16,13 @@ import pytest
 import environments.simulation.robolab.register_robot_environment as robolab_spec
 from environments.simulation.robolab.planner_tools.planner_tool_registration import RoboLabToolkit
 from environments.simulation.robolab.robot_connection_and_control.robot_command_server import RoboLabEnvFacade
+from harnessvla.action_models import am_runtime
+from harnessvla.action_models.action_spec import box_action_spec, validate_action
+from harnessvla.action_models.pi05_vla_client import Pi05VLAClient
 from harnessvla.dashboard.dashboard_events import NullDashboardEventSink
+from harnessvla.environment_runtime.discover_robot_environments import get_robot_spec
 from harnessvla.evaluation import RunFinalizationContext
 from harnessvla.memory import MemoryManager
-from harnessvla.robots.components import am_runtime
-from harnessvla.robots.components.action_spec import box_action_spec, validate_action
-from harnessvla.robots.components.pi05_vla_client import Pi05VLAClient
-from harnessvla.robots.discover_robot_environments import get_robot_spec
 
 
 def test_robolab_registers_and_parses_without_simulator(tmp_path):

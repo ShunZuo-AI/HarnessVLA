@@ -25,7 +25,7 @@ def __getattr__(name: str) -> Any:
 
 ## 2. Owned daemons vs. borrowed endpoints (`init_runtime`)
 
-Use `harnessvla/robots/manage_robot_services.py` helpers so startup failure tears down earlier owned daemons and never touches externally started endpoints:
+Use `harnessvla/environment_runtime/manage_robot_services.py` helpers so startup failure tears down earlier owned daemons and never touches externally started endpoints:
 
 ```python
 daemons: dict[str, ProcessDaemon] = {}

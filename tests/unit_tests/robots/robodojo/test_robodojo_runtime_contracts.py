@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 from environments.simulation.robodojo import register_robot_environment as robot_spec
 from environments.simulation.robodojo.planner_tools import arm_actions_and_observations as tools
-from harnessvla.robots.components import am_runtime
+from harnessvla.action_models import am_runtime
 from harnessvla.tools import Tool, iter_tools
 
 runtime_factory_names = {"env": "start_environment_server", "sam3": "start_segmentation_server", "model": "spawn_model_server"}
@@ -194,7 +194,7 @@ def test_env_spawn_uses_explicit_interpreter_and_child_paths(monkeypatch, tmp_pa
 def test_env_connection_checks_action_protocol_before_reset(monkeypatch, tmp_path, agent_module, fake_env, version):
     from environments.simulation.robodojo.robot_connection_and_control import robot_command_server as env_server
     from harnessvla.dashboard.dashboard_events import NullDashboardEventSink
-    from harnessvla.robots import manage_robot_services as runtime
+    from harnessvla.environment_runtime import manage_robot_services as runtime
 
     meta = {}
 
@@ -341,7 +341,7 @@ def saved_camera(tmp_path, fake_env):
 
 
 def test_readers_are_readonly_and_do_not_act(saved_camera):
-    from harnessvla.robots.components.sam3_client import Sam3Result
+    from harnessvla.visual_perception.sam3_client import Sam3Result
 
     observation = {
         "vision": {"cam_head": {"depth": np.ones((2, 2)), "color": np.zeros((2, 2, 3)), "intrinsic_matrix": np.eye(3), "extrinsic_matrix": np.eye(4)}}
@@ -400,9 +400,9 @@ def test_back_project_rejects_invalid_depth(depth, saved_camera):
 def test_toolkit_exposes_new_primitives_without_legacy_actions(monkeypatch, tmp_path, task, fake_env):
     from environments.simulation.robodojo.planner_tools import planner_tool_registration as module
     from harnessvla.dashboard.dashboard_events import NullDashboardEventSink
+    from harnessvla.environment_runtime.discover_robot_environments import get_toolkit
+    from harnessvla.environment_runtime.robot_spec import RunConfig
     from harnessvla.memory import MemoryManager
-    from harnessvla.robots.discover_robot_environments import get_toolkit
-    from harnessvla.robots.robot_spec import RunConfig
     from harnessvla.utils import run_logging as logging
 
     monkeypatch.setattr(logging, "_output_dir", tmp_path / "output")
@@ -452,7 +452,7 @@ def test_toolkit_exposes_new_primitives_without_legacy_actions(monkeypatch, tmp_
 
 @pytest.mark.parametrize("missing", ["runtime_kwargs", "dashboard_events", "config"])
 def test_registry_toolkit_factory_requires_cli_arguments(missing):
-    from harnessvla.robots.discover_robot_environments import get_toolkit
+    from harnessvla.environment_runtime.discover_robot_environments import get_toolkit
 
     kwargs = {"runtime_kwargs": {}, "dashboard_events": None, "config": None}
     del kwargs[missing]
@@ -461,7 +461,7 @@ def test_registry_toolkit_factory_requires_cli_arguments(missing):
 
 
 def test_registry_toolkit_factory_rejects_unknown_arguments():
-    from harnessvla.robots.discover_robot_environments import get_toolkit
+    from harnessvla.environment_runtime.discover_robot_environments import get_toolkit
 
     with pytest.raises(TypeError, match="unexpected keyword argument 'primitives_kwargs'"):
         get_toolkit("robodojo", runtime_kwargs={}, dashboard_events=None, config=None, primitives_kwargs={})

@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 from environments.simulation.robodojo import register_robot_environment as robot_spec
 from environments.simulation.robodojo.action_models.pi05_client import RoboDojoPi05Client
-from harnessvla.robots.components.am_runtime import select_am
+from harnessvla.action_models.am_runtime import select_am
 
 
 def arguments(*flags):
@@ -126,14 +126,14 @@ def test_pi05_worker_uses_shared_server_and_normalization_options(tmp_path, monk
         spawned.append(kwargs)
         return Worker()
 
-    monkeypatch.setattr("harnessvla.robots.components.am_runtime.ProcessDaemon", daemon)
+    monkeypatch.setattr("harnessvla.action_models.am_runtime.ProcessDaemon", daemon)
     monkeypatch.setattr(robot_spec, "make_rpc_client", lambda *a, **k: object())
     args = arguments("--am-checkpoint", str(tmp_path), "--pi05-repo-id", "RoboDojo/arx_x5")
     robot_spec._validate_args(args)
     assert select_am(args, "robodojo").backend == "pi05"
     robot_spec.spawn_model_server(args, tmp_path, rpc_options={})
     cmd = spawned[0]["cmd"]
-    assert "harnessvla.robots.components.pi05_vla_server" in cmd
+    assert "harnessvla.action_models.pi05_vla_server" in cmd
     assert cmd[cmd.index("--embodiment") + 1] == "robodojo"
     assert cmd[cmd.index("--transport") + 1] == "socket"
     assert cmd[cmd.index("--repo-id") + 1] == "RoboDojo/arx_x5"

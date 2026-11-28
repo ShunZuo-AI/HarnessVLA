@@ -19,8 +19,8 @@ from types import SimpleNamespace
 from typing import Literal
 import numpy as np
 import pytest
-from harnessvla.robots.components.env_client_base import BaseEnvClient
-from harnessvla.robots.components.env_facade_base import BaseEnvFacade
+from harnessvla.environment_runtime.env_client_base import BaseEnvClient
+from harnessvla.environment_runtime.env_facade_base import BaseEnvFacade
 from harnessvla.utils.manage_background_processes import pick_free_port
 from harnessvla.utils.rpc import RpcClient, RpcError, RpcFacade, make_rpc_client, wait_for_ready
 from harnessvla.utils.rpc.http_rpc import HttpRpcClient, is_direct_url

@@ -16,17 +16,17 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from harnessvla.cli.run_planner_session import _handoff_message, _with_shared_mcp_servers, serialize_messages
 from harnessvla.dashboard.dashboard_events import RunStartedEvent
+from harnessvla.environment_runtime import get_toolkit
 from harnessvla.evaluation import RunFinalizationContext
 from harnessvla.memory import MemoryManager
 from harnessvla.planner.planner_interface import build_planner, is_recoverable_agent_error
-from harnessvla.robots import get_toolkit
 from harnessvla.session.planner_capture import end_planner_task, start_planner_task, task_config_snapshot
 from harnessvla.utils.project_paths_and_devices import get_memory_dir
 from harnessvla.utils.run_logging import get_logger, init_output_dir
 
 if TYPE_CHECKING:
     from harnessvla.dashboard.dashboard_runtime_state import ClaimedTask, DashboardState
-    from harnessvla.robots.robot_spec import RobotSpec
+    from harnessvla.environment_runtime.robot_spec import RobotSpec
     from harnessvla.utils.manage_background_processes import ProcessDaemon
 
 logger = get_logger("agent")

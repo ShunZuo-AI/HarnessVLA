@@ -13,13 +13,13 @@ from environments.real_world.yam.planner_prompts.build_planner_prompts import sy
 from environments.real_world.yam.robot_connection_and_control.robot_action_and_state_formats import env_runtime_contract, model_spec, vla_runtime_contract
 from environments.real_world.yam.robot_tasks.check_task_outcome import finalize_run
 from environments.real_world.yam.robot_tasks.robot_task_descriptions import resolve_task_language, task_instructions
+from harnessvla.action_models.am_runtime import add_am_args, select_am
 from harnessvla.dashboard.dashboard_configuration import DashboardSpec
 from harnessvla.dashboard.dashboard_events import DashboardEventSink
+from harnessvla.environment_runtime.manage_robot_services import try_wait_server
+from harnessvla.environment_runtime.prompt_bundle import PromptBundle
+from harnessvla.environment_runtime.robot_spec import RobotSpec, RunConfig
 from harnessvla.memory import MemoryManager
-from harnessvla.robots.components.am_runtime import add_am_args, select_am
-from harnessvla.robots.manage_robot_services import try_wait_server
-from harnessvla.robots.prompt_bundle import PromptBundle
-from harnessvla.robots.robot_spec import RobotSpec, RunConfig
 from harnessvla.utils.project_paths_and_devices import get_memory_dir, get_repo_root
 from harnessvla.utils.rpc import make_rpc_client
 
@@ -245,7 +245,7 @@ def build_env_runtime_kwargs(args: argparse.Namespace, env_rpc: Any) -> dict[str
 
 
 def build_vla_runtime_kwargs(vla_rpc: Any) -> dict[str, Any]:
-    from harnessvla.robots.components.pi05_vla_client import Pi05VLAClient
+    from harnessvla.action_models.pi05_vla_client import Pi05VLAClient
 
     expected_meta = vla_runtime_contract()
     actual_meta = vla_rpc.call("vla.get_model_meta", timeout_s=30.0)

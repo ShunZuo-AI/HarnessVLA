@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 from typing import Any
-from harnessvla.robots.components.env_client_base import BaseEnvClient
+from harnessvla.environment_runtime.env_client_base import BaseEnvClient
 
 
 class RoboLabEnvClient(BaseEnvClient):

@@ -12,7 +12,7 @@ import numpy as np
 import yaml
 from environments.simulation.robodojo.action_models.awomo05_client import REPLAN_STEPS
 from environments.simulation.robodojo.robot_connection_and_control.read_environment_state import arx_x5_joint_fields, validate_rgb
-from harnessvla.robots.components.am_facade_base import BaseVLAFacade
+from harnessvla.action_models.am_facade_base import BaseVLAFacade
 
 
 def model_paths(model_path: str | Path | None) -> dict[str, Path]:

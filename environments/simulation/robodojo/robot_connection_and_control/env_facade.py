@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 from typing import Any
-from harnessvla.robots.components.env_facade_base import BaseEnvFacade
+from harnessvla.environment_runtime.env_facade_base import BaseEnvFacade
 from harnessvla.utils.rpc.main_thread_serve import MainThreadServeMixin
 
 

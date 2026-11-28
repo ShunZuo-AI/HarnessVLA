@@ -13,13 +13,13 @@ from typing import TYPE_CHECKING, Any
 from environments.real_world.franka.planner_prompts.build_planner_prompts import system_prompt, user_prompt
 from environments.real_world.franka.robot_connection_and_control.load_robot_settings import set_robot_config_path, validate_calibration_sources
 from environments.real_world.franka.robot_tasks.robot_task_descriptions import franka_tasks, get_franka_task
+from harnessvla.action_models.am_runtime import add_am_args, select_am
 from harnessvla.dashboard.dashboard_configuration import DashboardSpec
 from harnessvla.dashboard.dashboard_events import DashboardEventSink, RuntimeStatusEvent
+from harnessvla.environment_runtime.manage_robot_services import try_spawn_server, try_wait_server
+from harnessvla.environment_runtime.prompt_bundle import PromptBundle
+from harnessvla.environment_runtime.robot_spec import RobotSpec, RunConfig
 from harnessvla.memory import MemoryManager
-from harnessvla.robots.components.am_runtime import add_am_args, select_am
-from harnessvla.robots.manage_robot_services import try_spawn_server, try_wait_server
-from harnessvla.robots.prompt_bundle import PromptBundle
-from harnessvla.robots.robot_spec import RobotSpec, RunConfig
 from harnessvla.utils.manage_background_processes import ProcessDaemon, pick_free_port
 from harnessvla.utils.project_paths_and_devices import get_memory_dir, get_repo_root
 from harnessvla.utils.rpc import make_rpc_client
@@ -147,7 +147,7 @@ def initialize_robot_runtime(
     """启动全部或指定 Franka 组件，仅连接已有模型端点。"""
     select_am(args, "franka")
     from environments.real_world.franka.robot_connection_and_control.robot_command_client import FrankaEnvClient
-    from harnessvla.robots.components.pi05_vla_client import Pi05VLAClient
+    from harnessvla.action_models.pi05_vla_client import Pi05VLAClient
 
     available_components = {"env", "vla"}
     selected_components = available_components if components is None else components

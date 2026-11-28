@@ -15,7 +15,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
 from environments.simulation.robotwin.register_robot_environment import model_spec, vla_runtime_contract
-from harnessvla.robots.components.am_facade_base import BaseVLAFacade
+from harnessvla.action_models.am_facade_base import BaseVLAFacade
 from harnessvla.utils.manage_background_processes import watch_parent_death
 
 

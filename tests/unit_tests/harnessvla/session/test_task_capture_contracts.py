@@ -10,8 +10,8 @@ import json
 import logging
 import pytest
 from pydantic_core import to_jsonable_python
+from harnessvla.environment_runtime import RunConfig
 from harnessvla.planner.planner_interface import PlannerResult
-from harnessvla.robots import RunConfig
 from harnessvla.session import EnvState, Payload
 from harnessvla.session.planner_capture import end_planner_task, task_config_snapshot
 from harnessvla.utils.mcp_servers import McpServerSpec

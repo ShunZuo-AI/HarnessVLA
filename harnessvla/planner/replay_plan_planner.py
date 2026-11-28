@@ -5,8 +5,8 @@
 
 from __future__ import annotations
 import time
+from harnessvla.environment_runtime.discover_robot_environments import get_robot_spec
 from harnessvla.planner.planner_interface import Planner, PlannerResult
-from harnessvla.robots.discover_robot_environments import get_robot_spec
 from harnessvla.tools.schedule_planner_tools import Toolkit
 from harnessvla.utils.run_logging import get_logger
 

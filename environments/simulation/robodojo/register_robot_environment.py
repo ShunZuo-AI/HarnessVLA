@@ -14,21 +14,21 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from environments.simulation.robodojo.planner_prompts.build_planner_prompts import system_prompt, user_prompt
+from harnessvla.action_models.am_runtime import AMConfig, add_am_args, select_am
 from harnessvla.dashboard.dashboard_configuration import DashboardSpec
 from harnessvla.dashboard.dashboard_events import DashboardEventSink
+from harnessvla.environment_runtime.manage_robot_services import stop_owned_daemons, try_spawn_server, try_wait_server
+from harnessvla.environment_runtime.prompt_bundle import PromptBundle
+from harnessvla.environment_runtime.robot_spec import RobotSpec, RunConfig
 from harnessvla.evaluation import RunFinalizationContext, write_json_atomic
 from harnessvla.memory import MemoryManager
-from harnessvla.robots.components.am_runtime import AMConfig, add_am_args, select_am
-from harnessvla.robots.manage_robot_services import stop_owned_daemons, try_spawn_server, try_wait_server
-from harnessvla.robots.prompt_bundle import PromptBundle
-from harnessvla.robots.robot_spec import RobotSpec, RunConfig
 from harnessvla.utils.manage_background_processes import ProcessDaemon, pick_free_port
 from harnessvla.utils.project_paths_and_devices import add_cuda_device_arg, cuda_device_arguments, get_memory_dir, get_repo_root, resolve_cuda_device
 from harnessvla.utils.rpc import make_rpc_client
 from harnessvla.utils.rpc.http_rpc import HttpRpcClient
 
 if TYPE_CHECKING:
-    from harnessvla.robots.components.am_client_base import BaseVLAClient
+    from harnessvla.action_models.am_client_base import BaseVLAClient
     from harnessvla.utils.rpc import RpcClient
 
 
@@ -375,7 +375,7 @@ def start_segmentation_server(args: argparse.Namespace, output_dir: Path) -> tup
         name="sam3_server",
         cmd=[
             sys.executable,
-            str(get_repo_root() / "harnessvla" / "robots" / "components" / "sam3_server.py"),
+            str(get_repo_root() / "harnessvla" / "visual_perception" / "sam3_server.py"),
             "--transport",
             "http",
             "--host",
@@ -397,7 +397,7 @@ def spawn_model_server(args: argparse.Namespace, output_dir: Path, *, rpc_option
     if am.endpoint is not None:
         return None, make_rpc_client(am.endpoint, **rpc_options)
     host, port = "127.0.0.1", pick_free_port()
-    module = "harnessvla.robots.components.pi05_vla_server" if am.backend == "pi05" else f"environments.simulation.robodojo.action_models.{am.backend}_server"
+    module = "harnessvla.action_models.pi05_vla_server" if am.backend == "pi05" else f"environments.simulation.robodojo.action_models.{am.backend}_server"
     model_options = ["--embodiment", "robodojo", "--transport", "socket", *am.model_arguments] if am.backend == "pi05" else []
     daemon = am.spawn_worker(
         ["-u", "-m", module, "--model-path", am.checkpoint, "--host", host, "--port", str(port), "--parent-watch", *model_options],
@@ -452,7 +452,7 @@ def initialize_robot_runtime(
     """选择模型、启动所需服务并等待连接；失败时释放本次拥有的资源。"""
     _validate_args(args)
     from environments.simulation.robodojo.robot_connection_and_control.robot_command_client import RoboDojoEnvClient
-    from harnessvla.robots.components.sam3_client import Sam3Client
+    from harnessvla.visual_perception.sam3_client import Sam3Client
 
     am = select_am(args, "robodojo")
     device = resolve_cuda_device(args, "env")

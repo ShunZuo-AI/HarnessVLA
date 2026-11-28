@@ -16,9 +16,9 @@ from environments.real_world.dual_franka.robot_observations import camera_pixels
 from environments.real_world.franka.recorded_task_replay import recorded_states_and_poses as common
 from environments.real_world.franka.recorded_task_replay.run_replay_plan import authorize_runtime, motion_arguments, prepare, replay
 from environments.real_world.franka.robot_observations import camera_pixels_to_robot_coordinates as single_arm
-from harnessvla.robots.components.molmo_client import MolmoResult
-from harnessvla.robots.discover_robot_environments import get_robot_spec
+from harnessvla.environment_runtime.discover_robot_environments import get_robot_spec
 from harnessvla.tools import ToolResult
+from harnessvla.visual_perception.molmo_client import MolmoResult
 
 
 def scene_perception(robot):

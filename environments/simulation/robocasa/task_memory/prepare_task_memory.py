@@ -12,12 +12,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from harnessvla.environment_runtime.robot_spec import RunConfig
 from harnessvla.evaluation import write_json_atomic
 from harnessvla.memory import MemoryManager
 from harnessvla.memory.download_robot_memory import cache_robot_memory_dataset
 from harnessvla.memory.select_memory_version import select_model_version, validate_options
 from harnessvla.memory.task_memory_manager import _validate, split_frontmatter
-from harnessvla.robots.robot_spec import RunConfig
 from harnessvla.utils.project_paths_and_devices import get_memory_dir, get_repo_root
 from harnessvla.utils.run_logging import get_logger
 

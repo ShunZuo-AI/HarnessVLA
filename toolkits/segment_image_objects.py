@@ -14,7 +14,7 @@ from harnessvla.tools import ToolResult, tool
 from toolkits.camera_observation_types import GeometryObservation, ImageSelection, Index, ObservationProvider, Size
 
 if TYPE_CHECKING:
-    from harnessvla.robots.components.sam3_client import Sam3Result
+    from harnessvla.visual_perception.sam3_client import Sam3Result
 
 
 class Segmenter(Protocol):

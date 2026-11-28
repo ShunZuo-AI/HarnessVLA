@@ -14,10 +14,10 @@ from typing import TYPE_CHECKING, Any
 from environments.simulation.efe.planner_prompts import session_vars
 from environments.simulation.efe.planner_prompts.build_planner_prompts import system_prompt, user_prompt
 from harnessvla.dashboard.dashboard_events import DashboardEventSink
+from harnessvla.environment_runtime.prompt_bundle import PromptBundle
+from harnessvla.environment_runtime.robot_spec import RobotSpec, RunConfig
 from harnessvla.evaluation import RunFinalizationContext, write_json_atomic
 from harnessvla.memory import MemoryManager
-from harnessvla.robots.prompt_bundle import PromptBundle
-from harnessvla.robots.robot_spec import RobotSpec, RunConfig
 from harnessvla.utils.project_paths_and_devices import get_memory_dir, get_repo_root
 
 if TYPE_CHECKING:

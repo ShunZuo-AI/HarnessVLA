@@ -154,7 +154,7 @@ def check_exports(robot_dir: str, root: Path | None = None) -> list[route.Findin
             init_rel,
             None,
             "robots/exports",
-            f"robot package __init__.py does not expose {', '.join(missing)}; harnessvla.robots.discover_robot_environments requires both factories",
+            f"robot package __init__.py does not expose {', '.join(missing)}; harnessvla.environment_runtime.discover_robot_environments requires both factories",
         )
     ]
 

@@ -5,7 +5,7 @@
 import argparse
 from contextlib import closing
 from harnessvla.dashboard.dashboard_events import NullDashboardEventSink
-from harnessvla.robots.discover_robot_environments import get_robot_spec, get_toolkit
+from harnessvla.environment_runtime.discover_robot_environments import get_robot_spec, get_toolkit
 
 
 def main() -> int:

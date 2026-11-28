@@ -15,8 +15,8 @@ import pytest
 from environments.simulation.robocasa import register_robot_environment as robot_spec
 from environments.simulation.robocasa.planner_tools import planner_tool_registration as toolkit
 from harnessvla.dashboard.dashboard_events import NullDashboardEventSink
+from harnessvla.environment_runtime import RunConfig
 from harnessvla.memory import MemoryManager
-from harnessvla.robots import RunConfig
 from harnessvla.session import Payload
 from harnessvla.session.env_capture import CapturingEnvClient, ToolCallCapture
 from harnessvla.tools import Toolkit, ToolResult

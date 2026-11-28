@@ -12,8 +12,8 @@ from types import SimpleNamespace
 import pytest
 from environments.real_world.dual_franka import get_robot_spec
 from environments.real_world.dual_franka.robot_connection_and_control.load_robot_settings import load_runtime_config
-from harnessvla.robots.discover_robot_environments import enumerate_robots
-from harnessvla.robots.discover_robot_environments import get_robot_spec as resolve_robot_spec
+from harnessvla.environment_runtime.discover_robot_environments import enumerate_robots
+from harnessvla.environment_runtime.discover_robot_environments import get_robot_spec as resolve_robot_spec
 
 
 @pytest.mark.parametrize("task_id", [0, 1, 2])

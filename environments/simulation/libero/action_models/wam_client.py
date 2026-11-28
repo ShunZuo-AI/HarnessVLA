@@ -9,8 +9,8 @@ from typing import Any
 import numpy as np
 from environments.simulation.libero.planner_tools.robot_action_format import libero_osc
 from environments.simulation.libero.robot_observations.read_robot_observation import physical_observation
-from harnessvla.robots.components.am_client_base import BaseWAMClient
-from harnessvla.robots.components.am_contracts import AMControlSpec, WAMPrediction, WAMRequest
+from harnessvla.action_models.am_client_base import BaseWAMClient
+from harnessvla.action_models.am_contracts import AMControlSpec, WAMPrediction, WAMRequest
 from harnessvla.utils.rpc import RpcClient
 
 ACTION_SPACE = libero_osc["action_space"]

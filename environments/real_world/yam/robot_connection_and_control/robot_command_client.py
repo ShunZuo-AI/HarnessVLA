@@ -10,7 +10,7 @@ import numpy as np
 from environments.real_world.yam.robot_connection_and_control.arm_kinematics_and_collision_checks import joint_limits_from_config
 from environments.real_world.yam.robot_connection_and_control.correct_joint_positions import JointServoConfig
 from environments.real_world.yam.robot_connection_and_control.robot_action_and_state_formats import validate_actions, yam_camera_names, yam_status_keys
-from harnessvla.robots.components.env_client_base import BaseEnvClient
+from harnessvla.environment_runtime.env_client_base import BaseEnvClient
 from harnessvla.utils.rpc import RpcClient
 
 

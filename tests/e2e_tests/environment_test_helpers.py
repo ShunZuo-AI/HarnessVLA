@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 import numpy as np
 from harnessvla.dashboard.dashboard_events import NullDashboardEventSink
-from harnessvla.robots.robot_spec import RobotSpec
+from harnessvla.environment_runtime.robot_spec import RobotSpec
 from tests.e2e_tests.offline_planner_server import OFFLINE_MODEL_NAME, OfflinePlannerServer, ScriptedToolCall
 
 

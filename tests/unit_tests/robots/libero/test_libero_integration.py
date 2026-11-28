@@ -14,12 +14,12 @@ from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 from environments.simulation.libero import register_robot_environment as robot_spec
 from environments.simulation.libero.planner_tools import planner_tool_registration as libero_toolkit
 from environments.simulation.libero.planner_tools.arm_actions_and_observations import LiberoPrimitives
+from harnessvla.action_models.action_spec import validate_action
 from harnessvla.dashboard.dashboard_events import NullDashboardEventSink
 from harnessvla.flywheel.convert_recorded_trajectories import select_vla_segments
 from harnessvla.flywheel.read_trajectory_records import iter_trajectories
 from harnessvla.memory import MemoryManager
 from harnessvla.planner.api_loop import ApiAgentLoop
-from harnessvla.robots.components.action_spec import validate_action
 from harnessvla.session import EnvState, Payload
 from harnessvla.session.env_capture import CapturingEnvClient, ToolCallCapture
 from harnessvla.tools import ToolResult

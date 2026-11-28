@@ -16,12 +16,12 @@ from dataclasses import replace
 from pathlib import Path
 from harnessvla.cli.interactive_terminal import start_first_prompt_resolver, start_interactive_reader
 from harnessvla.dashboard.dashboard_events import NullDashboardEventSink, RunStartedEvent
+from harnessvla.environment_runtime import RobotSpec, RunConfig, enumerate_robots, get_robot_spec, get_toolkit
 from harnessvla.evaluation import RunFinalizationContext
 from harnessvla.memory import MemoryManager
 from harnessvla.memory import prepare_run_memory as memory_loading
 from harnessvla.planner.check_model_connection import CHECK_PLANNERS, EXTERNALLY_CONFIGURED_PLANNERS
 from harnessvla.planner.planner_interface import build_planner, codex_sandbox_choices, is_recoverable_agent_error, reasoning_efforts
-from harnessvla.robots import RobotSpec, RunConfig, enumerate_robots, get_robot_spec, get_toolkit
 from harnessvla.session.planner_capture import end_planner_task, start_planner_task, task_config_snapshot
 from harnessvla.tools import Toolkit, human_in_the_loop
 from harnessvla.utils.mcp_servers import McpServerSpec, load_mcp_config, merge_mcp_servers

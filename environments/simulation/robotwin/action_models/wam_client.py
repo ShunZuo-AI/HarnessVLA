@@ -8,8 +8,8 @@ from typing import Any
 import numpy as np
 from environments.simulation.robotwin.planner_tools.robot_action_format import qpos_history_capacity, robotwin_controllers, robotwin_qpos
 from environments.simulation.robotwin.robot_observations.read_robot_observation import physical_observation
-from harnessvla.robots.components.am_client_base import BaseWAMClient
-from harnessvla.robots.components.am_contracts import AMControlSpec, WAMPrediction, WAMRequest
+from harnessvla.action_models.am_client_base import BaseWAMClient
+from harnessvla.action_models.am_contracts import AMControlSpec, WAMPrediction, WAMRequest
 from harnessvla.utils.rpc import RpcClient
 
 

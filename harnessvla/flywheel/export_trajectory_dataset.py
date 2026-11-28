@@ -10,9 +10,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any
 import numpy as np
+from harnessvla.environment_runtime import get_robot_spec
 from harnessvla.flywheel.convert_recorded_trajectories import read_frame, resolve_action_config, select_vla_segments
 from harnessvla.flywheel.read_trajectory_records import iter_trajectories
-from harnessvla.robots import get_robot_spec
 
 if TYPE_CHECKING:
     from lerobot.datasets.lerobot_dataset import LeRobotDataset

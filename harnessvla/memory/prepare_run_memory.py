@@ -5,10 +5,10 @@
 
 from __future__ import annotations
 from argparse import Namespace
+from harnessvla.environment_runtime.robot_spec import RobotSpec, RunConfig
 from harnessvla.memory import MemoryManager
 from harnessvla.memory.download_robot_memory import cache_robot_memory_dataset
 from harnessvla.planner.planner_interface import resolve_model
-from harnessvla.robots.robot_spec import RobotSpec, RunConfig
 from harnessvla.utils.project_paths_and_devices import get_memory_dir
 
 

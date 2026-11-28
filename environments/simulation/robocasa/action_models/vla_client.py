@@ -4,7 +4,7 @@
 """通过 RPC 访问 RoboCasa 的 RLDX 动作模型。"""
 
 from __future__ import annotations
-from harnessvla.robots.components.am_client_base import BaseVLAClient
+from harnessvla.action_models.am_client_base import BaseVLAClient
 
 
 class RoboCasaVLAClient(BaseVLAClient):

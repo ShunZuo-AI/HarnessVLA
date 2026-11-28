@@ -6,7 +6,7 @@ Background for the rules [check_docs_changes.py](check_docs_changes.py) applies 
 
 Check the implementation rather than copying lists from another page:
 
-- **Robots**: subdirectories under `robots/` discovered by `enumerate_robots()` in `harnessvla/robots/discover_robot_environments.py`.
+- **Robots**: subdirectories under `robots/` discovered by `enumerate_robots()` in `harnessvla/environment_runtime/discover_robot_environments.py`.
 - **Planners**: modules under `harnessvla/planner/` (`api`, `claude_code`, `codex`, `gemini_cli`, `flash`).
 - **Install extras and pins**: `[project.optional-dependencies]` and `[tool.uv] conflicts` in `pyproject.toml`.
 - **CLI flags and defaults**: `harnessvla/cli/run_planner_session.py` and each robot's `add_cli_args`.

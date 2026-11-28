@@ -13,8 +13,8 @@ import numpy as np
 from environments.simulation.libero.planner_tools import arm_actions_and_observations as libero_tools
 from environments.simulation.libero.recorded_task_replay.replay_plan_instructions import build as prompt_for
 from environments.simulation.libero.robot_tasks.prepare_task_memory import replay_directory
-from harnessvla.robots.components.molmo_client import MolmoClient
 from harnessvla.session import EnvState
+from harnessvla.visual_perception.molmo_client import MolmoClient
 
 # 任务标识格式：<family>_<suite>_t<task>_s<seed>。
 cell_pattern = re.compile(r"^(10|goal|object|spatial)_(task|swap)_t(\d+)_s(\d+)$")

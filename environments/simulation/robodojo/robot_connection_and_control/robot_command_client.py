@@ -10,7 +10,7 @@ from threading import RLock
 from typing import Any
 import numpy as np
 from environments.simulation.robodojo.robot_connection_and_control.read_environment_state import CAMERAS, validate_rgb
-from harnessvla.robots.components.env_client_base import BaseEnvClient
+from harnessvla.environment_runtime.env_client_base import BaseEnvClient
 
 
 def validate_receipt(feedback: dict, expected_step: int | None) -> None:

@@ -20,13 +20,13 @@ from environments.simulation.robocasa.planner_tools.planner_tool_registration im
 from environments.simulation.robocasa.planner_tools.robot_action_primitives import RoboCasaPrimitives
 from environments.simulation.robocasa.robot_connection_and_control.robot_command_client import RoboCasaEnvClient
 from environments.simulation.robocasa.robot_connection_and_control.robot_command_server import RoboCasaEnvFacade, default_cams
+from harnessvla.action_models.action_spec import box_action_spec
 from harnessvla.dashboard.dashboard_events import NullDashboardEventSink
+from harnessvla.environment_runtime.env_facade_base import BaseEnvFacade
 from harnessvla.flywheel.convert_recorded_trajectories import select_vla_segments
 from harnessvla.flywheel.read_trajectory_records import iter_trajectories, read_array
 from harnessvla.memory import MemoryManager
 from harnessvla.planner_prompts.format_prompt_sections import format_prompt
-from harnessvla.robots.components.action_spec import box_action_spec
-from harnessvla.robots.components.env_facade_base import BaseEnvFacade
 from harnessvla.session import EnvState, Payload
 from harnessvla.session.env_capture import CapturingEnvClient, ToolCallCapture
 from harnessvla.tools import Toolkit, ToolResult, iter_tools

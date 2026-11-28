@@ -11,7 +11,7 @@ from typing import Any
 import numpy as np
 from scipy.spatial.transform import Rotation as Rotation
 from environments.real_world.franka.robot_connection_and_control.load_robot_settings import load_runtime_config
-from harnessvla.robots.components.env_facade_base import BaseEnvFacade
+from harnessvla.environment_runtime.env_facade_base import BaseEnvFacade
 from harnessvla.utils.convert_arrays_to_numpy import to_numpy_tree
 from harnessvla.utils.run_logging import get_logger
 

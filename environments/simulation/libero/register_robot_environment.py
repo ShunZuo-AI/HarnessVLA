@@ -13,13 +13,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from environments.simulation.libero.planner_prompts.build_planner_prompts import system_prompt, user_prompt
 from environments.simulation.libero.robot_tasks.select_task_suite import libero_suite_names, resolve_libero_type
+from harnessvla.action_models.am_runtime import WAM_BACKENDS, AMConfig, add_am_args, select_am, start_wam_service
 from harnessvla.dashboard.dashboard_configuration import DashboardSpec
 from harnessvla.dashboard.dashboard_events import DashboardEventSink
+from harnessvla.environment_runtime.manage_robot_services import try_spawn_server, try_wait_server
+from harnessvla.environment_runtime.prompt_bundle import PromptBundle
+from harnessvla.environment_runtime.robot_spec import RobotSpec, RunConfig
 from harnessvla.memory import MemoryManager
-from harnessvla.robots.components.am_runtime import WAM_BACKENDS, AMConfig, add_am_args, select_am, start_wam_service
-from harnessvla.robots.manage_robot_services import try_spawn_server, try_wait_server
-from harnessvla.robots.prompt_bundle import PromptBundle
-from harnessvla.robots.robot_spec import RobotSpec, RunConfig
 from harnessvla.utils.manage_background_processes import ProcessDaemon, pick_free_port
 from harnessvla.utils.project_paths_and_devices import add_cuda_device_arg, cuda_device_arguments, get_memory_dir, get_repo_root, resolve_cuda_device
 from harnessvla.utils.rpc import make_rpc_client
@@ -355,7 +355,7 @@ def start_policy_server(args: argparse.Namespace, output_dir: Path) -> tuple[Pro
     daemon = am.spawn_worker(
         [
             "-m",
-            "harnessvla.robots.components.pi05_vla_server",
+            "harnessvla.action_models.pi05_vla_server",
             "--embodiment",
             "libero",
             "--transport",
@@ -386,7 +386,7 @@ def make_model_client(rpc: RpcClient, wam: AMConfig | None) -> Any:
             rpc.close()
             raise
         return client
-    from harnessvla.robots.components.pi05_vla_client import Pi05VLAClient
+    from harnessvla.action_models.pi05_vla_client import Pi05VLAClient
 
     return Pi05VLAClient(rpc, embodiment="libero")
 
@@ -439,7 +439,7 @@ def start_segmentation_server(args: argparse.Namespace, output_dir: Path) -> tup
         name="sam3_server",
         cmd=[
             sys.executable,
-            str(get_repo_root() / "harnessvla" / "robots" / "components" / "sam3_server.py"),
+            str(get_repo_root() / "harnessvla" / "visual_perception" / "sam3_server.py"),
             "--transport",
             "http",
             "--host",
@@ -467,7 +467,7 @@ def connect_molmo_server(args: argparse.Namespace) -> tuple[ProcessDaemon | None
 
 
 def molmo_clients(args: argparse.Namespace, rpc: RpcClient) -> dict[str, Any]:
-    from harnessvla.robots.components.molmo_client import MolmoClient
+    from harnessvla.visual_perception.molmo_client import MolmoClient
 
     clients = {}
     if getattr(args, "planner", None) == "flash":
@@ -484,7 +484,7 @@ def initialize_robot_runtime(
 ) -> tuple[list[ProcessDaemon], dict[str, Any]]:
     """启动全部或指定 LIBERO 运行组件。"""
     from environments.simulation.libero.robot_connection_and_control.robot_command_client import LiberoEnvClient
-    from harnessvla.robots.components.sam3_client import Sam3Client
+    from harnessvla.visual_perception.sam3_client import Sam3Client
 
     am = select_am(args, "libero")
     wam = am if am.is_wam else None

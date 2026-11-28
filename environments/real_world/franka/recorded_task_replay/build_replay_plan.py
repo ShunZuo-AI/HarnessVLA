@@ -110,8 +110,8 @@ def main() -> None:
     command_line_options = argument_parser.parse_args()
     from environments.real_world.franka.recorded_task_replay.run_replay_plan import ask_human
     from environments.real_world.franka.robot_connection_and_control.load_robot_settings import set_robot_config_path
-    from harnessvla.robots.components.molmo_client import MolmoClient
     from harnessvla.utils.rpc import make_rpc_client
+    from harnessvla.visual_perception.molmo_client import MolmoClient
 
     if command_line_options.destination.exists():
         argument_parser.error("destination already exists; select a new card path")

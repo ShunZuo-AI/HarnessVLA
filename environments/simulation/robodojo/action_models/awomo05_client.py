@@ -7,7 +7,7 @@ from __future__ import annotations
 from typing import Any
 import numpy as np
 from environments.simulation.robodojo.robot_connection_and_control.read_environment_state import CAMERAS, arx_x5_joint_fields
-from harnessvla.robots.components.am_client_base import BaseVLAClient
+from harnessvla.action_models.am_client_base import BaseVLAClient
 
 REPLAN_STEPS = 8
 

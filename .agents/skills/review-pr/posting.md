@@ -58,7 +58,7 @@ Correctness:
 ````markdown
 **F1 · critical · correctness: failed action-model startup leaves env daemon running**
 
-When the action-model server fails `try_wait_server`, `init_runtime` returns without tearing down the environment daemon spawned right before it, leaving an orphaned simulator process holding GPU memory after CLI startup aborts. Passing `daemons` into `try_spawn_server` lets `stop_owned_daemons` clean up earlier owned servers (`main:harnessvla/robots/manage_robot_services.py:53`).
+When the action-model server fails `try_wait_server`, `init_runtime` returns without tearing down the environment daemon spawned right before it, leaving an orphaned simulator process holding GPU memory after CLI startup aborts. Passing `daemons` into `try_spawn_server` lets `stop_owned_daemons` clean up earlier owned servers (`main:harnessvla/environment_runtime/manage_robot_services.py:53`).
 
 Suggested fix: pass `daemons` into `try_spawn_server` and `try_wait_server` instead of recording the process only after readiness succeeds.
 
@@ -66,7 +66,7 @@ Suggested fix: pass `daemons` into `try_spawn_server` and `try_wait_server` inst
 env_daemon, env_rpc = try_spawn_server(daemons, dashboard_events, "env", spawn_env)
 ```
 
-Evidence: `harnessvla/robots/manage_robot_services.py:66` calls `stop_owned_daemons(daemons, ...)` only on daemons already registered in `daemons`.
+Evidence: `harnessvla/environment_runtime/manage_robot_services.py:66` calls `stop_owned_daemons(daemons, ...)` only on daemons already registered in `daemons`.
 ````
 
 Design:
@@ -74,7 +74,7 @@ Design:
 ````markdown
 **F2 · major · design: robot-name branch in CLI runner for local memory**
 
-The CLI runner now branches on `args.robot == "robocasa"` to skip global memory sync before starting services, forcing the next robot with local-only memory to add another branch here. Per-robot memory setup belongs on `RobotSpec.prepare_memory` (`main:harnessvla/robots/robot_spec.py:98`).
+The CLI runner now branches on `args.robot == "robocasa"` to skip global memory sync before starting services, forcing the next robot with local-only memory to add another branch here. Per-robot memory setup belongs on `RobotSpec.prepare_memory` (`main:harnessvla/environment_runtime/robot_spec.py:98`).
 
 Suggested fix: implement `prepare_memory` on the RoboCasa `RobotSpec` and remove the robot-name check from `harnessvla/cli/run_planner_session.py`.
 
@@ -83,7 +83,7 @@ def _prepare_robocasa_memory(args: argparse.Namespace, config: RunConfig) -> Non
     config.prompt_vars["memory_dir"] = str(args.memory_dir or get_memory_dir("robocasa"))
 ```
 
-Evidence: `harnessvla/robots/robot_spec.py:98` defines `prepare_memory` for robot-owned sync (`code/patterns.md` § Generalize; don't special-case).
+Evidence: `harnessvla/environment_runtime/robot_spec.py:98` defines `prepare_memory` for robot-owned sync (`code/patterns.md` § Generalize; don't special-case).
 ````
 
 Docs style:

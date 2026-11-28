@@ -14,8 +14,8 @@ from omegaconf import OmegaConf
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
-from harnessvla.robots.components.action_spec import box_action_spec, validate_action  # noqa: E402
-from harnessvla.robots.components.env_facade_base import BaseEnvFacade  # noqa: E402
+from harnessvla.action_models.action_spec import box_action_spec, validate_action  # noqa: E402
+from harnessvla.environment_runtime.env_facade_base import BaseEnvFacade  # noqa: E402
 from harnessvla.utils.convert_arrays_to_numpy import to_numpy_tree  # noqa: E402
 from harnessvla.utils.rpc.main_thread_serve import MainThreadServeMixin  # noqa: E402
 from harnessvla.utils.run_logging import init_output_dir  # noqa: E402

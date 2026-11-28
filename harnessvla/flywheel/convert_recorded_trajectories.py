@@ -6,8 +6,8 @@
 from pathlib import Path
 from typing import Any
 import numpy as np
+from harnessvla.environment_runtime import get_robot_spec
 from harnessvla.flywheel.read_trajectory_records import read_array
-from harnessvla.robots import get_robot_spec
 
 
 class UnsupportedActionFormatError(ValueError):

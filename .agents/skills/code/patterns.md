@@ -20,10 +20,10 @@ HarnessVLA coordinates heterogeneous planners, robot toolkits, RPC-backed servic
 
 Expect a change to plug into HarnessVLA's existing extension points:
 
-- `RobotSpec` hooks and capability flags in `harnessvla/robots/robot_spec.py` (`add_cli_args`, `validate_args`, `parse_config`, `init_runtime`, `prepare_memory`, `prepare_prompt_vars`, `resolve_dashboard`, `finalize_run`, `run_flash`, `flywheel`, `is_real_robot`, `supports_exploration`, `supports_human_interactive_exploration`).
+- `RobotSpec` hooks and capability flags in `harnessvla/environment_runtime/robot_spec.py` (`add_cli_args`, `validate_args`, `parse_config`, `init_runtime`, `prepare_memory`, `prepare_prompt_vars`, `resolve_dashboard`, `finalize_run`, `run_flash`, `flywheel`, `is_real_robot`, `supports_exploration`, `supports_human_interactive_exploration`).
 - `Toolkit` (`harnessvla/tools/schedule_planner_tools.py`) and shared RGB-D adapters (`toolkits/`).
 - `Planner` (`harnessvla/planner/planner_interface.py`).
-- Shared Env/VLA/SAM3 RPC bases in `harnessvla/robots/components/` and lifecycle helpers in `harnessvla/robots/manage_robot_services.py`.
+- Shared Env/VLA/SAM3 RPC bases in `harnessvla/action_models/` and lifecycle helpers in `harnessvla/environment_runtime/manage_robot_services.py`.
 
 Flag:
 
@@ -40,7 +40,7 @@ Expect each component to live in its own module:
 | Component | Home |
 |---|---|
 | Robot integration (spec, toolkit, env/VLA adapters, prompts) | `environments/<category>/<robot>/` |
-| Shared robot discovery, spec, runtime, RPC components | `harnessvla/robots/` |
+| Shared robot discovery, spec, runtime, RPC components | `harnessvla/environment_runtime/` |
 | Planner adapter | `harnessvla/planner/<name>.py` |
 | Tool container, common/HIL/world-coordinate tools | `harnessvla/tools/` |
 | Opt-in RGB-D perception tools | `toolkits/` |

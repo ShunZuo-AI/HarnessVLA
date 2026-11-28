@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 import numpy as np
-from harnessvla.robots.components.pi05_vla_client import Pi05VLAClient
+from harnessvla.action_models.pi05_vla_client import Pi05VLAClient
 
 predicted_action_count = 50
 executed_actions_per_chunk = 10

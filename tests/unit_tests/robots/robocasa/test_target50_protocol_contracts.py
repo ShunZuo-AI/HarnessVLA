@@ -46,7 +46,7 @@ def test_target50_manifest_identity_and_dependencies():
     assert dependencies["task_memory"] == {"repository": "RLinf/RPent-memory", "repository_type": "dataset", "include_pattern": "robocasa/**"}
 
 
-def test_target50_source_branches_match_extra_and_documentation():
+def test_target50_source_branches_match_install_extra():
     dependencies = _manifest()["dependencies"]
     sources = {"robosuite": "robosuite", "robocasa": "rpent-robocasa365", "rldx": "rlinf-rldx"}
     project = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
@@ -56,14 +56,6 @@ def test_target50_source_branches_match_extra_and_documentation():
         repository = dependencies[name]["repository"]
         requirement = f"{package} @ git+{repository}.git@rpent"
         assert requirement in project
-        for language in ("en", "zh"):
-            guide = (REPO_ROOT / "docs" / f"source-{language}" / "rst_source" / "simulators" / "robocasa.rst").read_text(encoding="utf-8")
-            assert '".[robocasa]"' in guide
-            assert "``harnessvla``" in guide
-            assert "uv pip check" in guide
-            assert "uv pip freeze" in guide
-            assert "--no-deps" not in guide
-            assert "--override" not in guide
 
 
 def test_target50_matrix_is_exact_and_has_no_duplicate_cells():

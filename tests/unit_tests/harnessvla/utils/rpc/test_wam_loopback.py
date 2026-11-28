@@ -8,9 +8,9 @@ A session-based joint controller exercises the same RPC as stateless Cosmos."""
 from contextlib import ExitStack
 import numpy as np
 import pytest
-from harnessvla.robots.components.am_client_base import BaseWAMClient
-from harnessvla.robots.components.am_contracts import WAMModelMeta, WAMPrediction
-from harnessvla.robots.components.am_facade_base import BaseWAMFacade
+from harnessvla.action_models.am_client_base import BaseWAMClient
+from harnessvla.action_models.am_contracts import WAMModelMeta, WAMPrediction
+from harnessvla.action_models.am_facade_base import BaseWAMFacade
 from harnessvla.utils.rpc import RpcError, wait_for_ready
 
 

@@ -193,15 +193,15 @@ def replay(
 def replay_card(toolkit: Any, cell_tag: str, note: Callable[[str], None]) -> dict:
     """执行机器人 Flash 钩子并关闭 Molmo 连接。"""
     from environments.real_world.franka.robot_connection_and_control.load_robot_settings import get_robot_config_path, load_mapping
-    from harnessvla.robots.components.molmo_client import MolmoClient
     from harnessvla.utils.rpc import make_rpc_client
+    from harnessvla.visual_perception.molmo_client import MolmoClient
 
     options = toolkit.flash_options
     if not options or options["card"]["task"] != cell_tag:
         raise ValueError("missing or mismatched Flash plan")
     if options["card"]["requirements"] != fingerprint():
         raise ValueError("configuration changed after card preparation")
-    from harnessvla.robots.components.grounding_agent import GroundingAgent
+    from harnessvla.visual_perception.grounding_agent import GroundingAgent
 
     agent = GroundingAgent(options["grounding_agent_model"], options.get("grounding_agent_base_url")) if options.get("grounding_agent_model") else None
     rpc_client = make_rpc_client(options["endpoint"])

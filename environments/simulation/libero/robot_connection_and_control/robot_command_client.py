@@ -6,7 +6,7 @@
 from __future__ import annotations
 from typing import Any
 import numpy as np
-from harnessvla.robots.components.env_client_base import BaseEnvClient
+from harnessvla.environment_runtime.env_client_base import BaseEnvClient
 from harnessvla.utils.rpc import RpcClient
 
 

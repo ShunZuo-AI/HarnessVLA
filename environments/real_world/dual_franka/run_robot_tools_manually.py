@@ -28,13 +28,13 @@ from environments.real_world.dual_franka.robot_connection_and_control.load_robot
 from environments.real_world.dual_franka.robot_observations import camera_pixels_to_robot_coordinates as dual_franka_perception
 from environments.real_world.franka.planner_tools.arm_actions_and_observations import view_camera_meta
 from environments.real_world.franka.robot_connection_and_control.load_robot_settings import load_mapping, require_mapping, set_robot_config_path
+from harnessvla.action_models.pi05_vla_client import Pi05VLAClient
 from harnessvla.dashboard.dashboard_events import NullDashboardEventSink
 from harnessvla.memory.task_memory_manager import MemoryManager
-from harnessvla.robots.components.pi05_vla_client import Pi05VLAClient
-from harnessvla.robots.components.sam3_client import Sam3Client
 from harnessvla.session import EnvState
 from harnessvla.utils.project_paths_and_devices import get_repo_root
 from harnessvla.utils.rpc import make_rpc_client, wait_for_ready
+from harnessvla.visual_perception.sam3_client import Sam3Client
 
 reset_spec: dict[str, Any] = {
     "name": "reset",

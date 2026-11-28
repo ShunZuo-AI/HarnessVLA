@@ -5,7 +5,7 @@
 
 from typing import Any
 import numpy as np
-from harnessvla.robots.components.am_contracts import AMObservation
+from harnessvla.action_models.am_contracts import AMObservation
 
 
 def physical_observation(raw_obs: dict[str, Any]) -> AMObservation:

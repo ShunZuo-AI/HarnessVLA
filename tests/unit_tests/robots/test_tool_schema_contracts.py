@@ -22,7 +22,7 @@ from environments.simulation.robodojo.planner_tools.robot_action_primitives impo
 from environments.simulation.robotwin.planner_tools import arm_actions_and_observations as robotwin_tools
 from environments.simulation.robotwin.planner_tools.planner_tool_registration import RoboTwinToolkit
 from environments.simulation.robotwin.planner_tools.robot_action_primitives import RoboTwinPrimitives
-from harnessvla.robots.discover_robot_environments import environment_modules
+from harnessvla.environment_runtime.discover_robot_environments import environment_modules
 from harnessvla.tools import iter_tools
 from harnessvla.tools.shared_planner_tools import CommonTools
 

@@ -11,8 +11,8 @@ from typing import Any
 import pytest
 from harnessvla.dashboard.dashboard_runtime_state import ClaimedTask
 from harnessvla.dashboard.dashboard_session_controller import DashboardSessionController
+from harnessvla.environment_runtime import PromptBundle, RunConfig
 from harnessvla.planner.planner_interface import PlannerResult
-from harnessvla.robots import PromptBundle, RunConfig
 
 
 class ScriptedState:

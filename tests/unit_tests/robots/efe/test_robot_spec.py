@@ -24,9 +24,9 @@ from environments.simulation.efe.register_robot_environment import (
     parse_run_config,
 )
 from harnessvla.dashboard.dashboard_events import NullDashboardEventSink
+from harnessvla.environment_runtime.robot_spec import RobotSpec
 from harnessvla.evaluation import RunFinalizationContext
 from harnessvla.planner.planner_interface import PlannerResult
-from harnessvla.robots.robot_spec import RobotSpec
 from harnessvla.utils.run_logging import init_output_dir
 from tests.unit_tests.robots.efe.efe_support import SPEC, FakeEfeClient
 

@@ -21,13 +21,13 @@ from environments.simulation.robocasa.task_memory.prepare_task_memory import (
     prepare_memory,
     validate_options,
 )
+from harnessvla.action_models.am_runtime import add_am_args, select_am
 from harnessvla.dashboard.dashboard_configuration import DashboardSpec
 from harnessvla.dashboard.dashboard_events import DashboardEventSink
+from harnessvla.environment_runtime.manage_robot_services import try_spawn_server, try_wait_server
+from harnessvla.environment_runtime.prompt_bundle import PromptBundle
+from harnessvla.environment_runtime.robot_spec import RobotSpec, RunConfig
 from harnessvla.memory import MemoryManager
-from harnessvla.robots.components.am_runtime import add_am_args, select_am
-from harnessvla.robots.manage_robot_services import try_spawn_server, try_wait_server
-from harnessvla.robots.prompt_bundle import PromptBundle
-from harnessvla.robots.robot_spec import RobotSpec, RunConfig
 from harnessvla.utils.manage_background_processes import ProcessDaemon, pick_free_port
 from harnessvla.utils.project_paths_and_devices import add_cuda_device_arg, get_memory_dir, get_repo_root, resolve_cuda_device
 from harnessvla.utils.rpc import make_rpc_client

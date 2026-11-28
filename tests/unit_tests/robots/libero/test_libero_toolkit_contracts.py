@@ -22,14 +22,14 @@ from environments.simulation.libero.planner_prompts import evaluation_instructio
 from environments.simulation.libero.planner_tools import planner_tool_registration as toolkit
 from environments.simulation.libero.robot_observations.geometry_observation_provider import LiberoGeometryObservations
 from harnessvla.dashboard.dashboard_events import NullDashboardEventSink
+from harnessvla.environment_runtime import RunConfig
 from harnessvla.memory import MemoryManager
 from harnessvla.planner_prompts.format_prompt_sections import Numbered
-from harnessvla.robots import RunConfig
-from harnessvla.robots.components.sam3_client import Sam3Result
 from harnessvla.session import EnvState
 from harnessvla.tools import Toolkit, ToolResult
 from harnessvla.tools.shared_planner_tools import CommonTools
 from harnessvla.utils import substitute_template_variables as templates
+from harnessvla.visual_perception.sam3_client import Sam3Result
 
 common_tools = {"read_text_file", "write_text_file", "list_dir", "finish"}
 

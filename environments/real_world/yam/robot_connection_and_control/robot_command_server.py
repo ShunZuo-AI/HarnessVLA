@@ -11,7 +11,7 @@ import threading
 from environments.real_world.yam.robot_connection_and_control import load_robot_settings as runtime_config
 from environments.real_world.yam.robot_connection_and_control.robot_action_and_state_formats import env_runtime_contract
 from environments.real_world.yam.robot_tasks.robot_task_descriptions import task_instructions
-from harnessvla.robots.components.env_facade_base import BaseEnvFacade
+from harnessvla.environment_runtime.env_facade_base import BaseEnvFacade
 
 
 class YamEnvFacade(BaseEnvFacade):

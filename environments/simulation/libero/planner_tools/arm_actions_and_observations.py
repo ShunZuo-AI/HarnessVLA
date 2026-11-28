@@ -15,16 +15,16 @@ import numpy as np
 from pydantic import Field
 from scipy.spatial.transform import Rotation
 from environments.simulation.libero.robot_connection_and_control.robot_command_client import LiberoEnvClient
-from harnessvla.robots.components.molmo_client import MolmoClient
-from harnessvla.robots.components.sam3_client import Sam3Client
 from harnessvla.session import EnvState, StepRecord
 from harnessvla.session.env_capture import CapturingEnvClient
 from harnessvla.tools import Tool, ToolResult, tool
 from harnessvla.utils.run_logging import get_logger
+from harnessvla.visual_perception.molmo_client import MolmoClient
+from harnessvla.visual_perception.sam3_client import Sam3Client
 
 if TYPE_CHECKING:
     from environments.simulation.libero.action_models.wam_client import LiberoWAMClient
-    from harnessvla.robots.components.am_client_base import BaseVLAClient
+    from harnessvla.action_models.am_client_base import BaseVLAClient
 
 logger = get_logger("libero_tools")
 

@@ -24,8 +24,8 @@ from harnessvla.utils.mcp_servers import public_spec
 from harnessvla.utils.run_logging import get_logger
 
 if TYPE_CHECKING:
+    from harnessvla.environment_runtime.robot_spec import RunConfig
     from harnessvla.planner.planner_interface import PlannerResult
-    from harnessvla.robots.robot_spec import RunConfig
 
 logger = get_logger("task_capture")
 

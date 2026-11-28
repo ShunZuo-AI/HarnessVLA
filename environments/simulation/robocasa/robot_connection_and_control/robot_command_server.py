@@ -9,8 +9,8 @@ import os
 import re
 import sys
 import numpy as np
-from harnessvla.robots.components.action_spec import box_action_spec
-from harnessvla.robots.components.env_facade_base import BaseEnvFacade
+from harnessvla.action_models.action_spec import box_action_spec
+from harnessvla.environment_runtime.env_facade_base import BaseEnvFacade
 from harnessvla.utils.rpc.main_thread_serve import MainThreadServeMixin
 from harnessvla.utils.run_logging import get_logger
 

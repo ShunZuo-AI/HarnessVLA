@@ -1,9 +1,11 @@
 ---
 name: robots
-description: "HarnessVLA robot integrations, packaging extras, and GPU e2e (environments/, harnessvla/robots/, pyproject.toml, requirements/, tests/e2e_tests/, .github/workflows/embodied-gpu-e2e*.yml): add or extend a robot integration's RobotSpec, Env/VLA, toolkit, prompt, runtime, pyproject extra, and GPU e2e tests, then check and verify them. Use before editing any robot package, shared robot contract, packaging extra, or e2e suite."
+description: "HarnessVLA robot integrations, packaging extras, and GPU e2e (environments/, harnessvla/environment_runtime/, pyproject.toml, requirements/, tests/e2e_tests/, .github/workflows/embodied-gpu-e2e*.yml): add or extend a robot integration's RobotSpec, Env/VLA, toolkit, prompt, runtime, pyproject extra, and GPU e2e tests, then check and verify them. Use before editing any robot package, shared robot contract, packaging extra, or e2e suite."
 paths:
   - environments/**
-  - harnessvla/robots/**
+  - harnessvla/environment_runtime/**
+  - harnessvla/action_models/**
+  - harnessvla/visual_perception/**
   - pyproject.toml
   - requirements/**
   - tests/e2e_tests/**
@@ -12,11 +14,11 @@ paths:
 
 # Robots, Packaging, and E2E
 
-Each concrete robot integration lives under `environments/<category>/<robot>/` and plugs into HarnessVLA through `RobotSpec`, `Toolkit`, shared RPC facades (`harnessvla/robots/components/`), and shared daemon helpers (`harnessvla/robots/manage_robot_services.py`). Dependencies live in `pyproject.toml` optional extras (plus `requirements/*-override.txt` when overrides must stay isolated), and GPU suites run through `tests/e2e_tests/run_gpu_suite.sh` and `.github/workflows/embodied-gpu-e2e*.yml`. Concrete code and packaging shapes are in [reference.md](reference.md).
+Each concrete robot integration lives under `environments/<category>/<robot>/` and plugs into HarnessVLA through `RobotSpec`, `Toolkit`, shared RPC facades (`harnessvla/action_models/`), and shared daemon helpers (`harnessvla/environment_runtime/manage_robot_services.py`). Dependencies live in `pyproject.toml` optional extras (plus `requirements/*-override.txt` when overrides must stay isolated), and GPU suites run through `tests/e2e_tests/run_gpu_suite.sh` and `.github/workflows/embodied-gpu-e2e*.yml`. Concrete code and packaging shapes are in [reference.md](reference.md).
 
 ## Conventions
 
-1. **Reuse HarnessVLA and RLinf components first.** Start with [add_robot.rst](../../../docs/source-en/rst_source/development/add_robot.rst), [add_primitive.rst](../../../docs/source-en/rst_source/development/add_primitive.rst), and [add_action_model.rst](../../../docs/source-en/rst_source/development/add_action_model.rst), then read `harnessvla/robots/robot_spec.py`, `harnessvla/robots/discover_robot_environments.py`, `harnessvla/robots/manage_robot_services.py`, and the closest current sibling under `environments/`. Prefer RLinf's supported Env/VLA implementations with thin HarnessVLA adapters; explain any necessary divergence in the PR.
+1. **Reuse HarnessVLA and RLinf components first.** Start with [add_robot.rst](../../../docs/source-en/rst_source/development/add_robot.rst), [add_primitive.rst](../../../docs/source-en/rst_source/development/add_primitive.rst), and [add_action_model.rst](../../../docs/source-en/rst_source/development/add_action_model.rst), then read `harnessvla/environment_runtime/robot_spec.py`, `harnessvla/environment_runtime/discover_robot_environments.py`, `harnessvla/environment_runtime/manage_robot_services.py`, and the closest current sibling under `environments/`. Prefer RLinf's supported Env/VLA implementations with thin HarnessVLA adapters; explain any necessary divergence in the PR.
 2. **Contain robot-specific policy in `environments/<category>/<robot>/`.** Never add robot-name branches to `harnessvla/cli/`, `harnessvla/dashboard/`, `harnessvla/planner/`, or `harnessvla/session/`. Use `RobotSpec` hooks and capability flags (`validate_args`, `prepare_memory`, `prepare_prompt_vars`, `resolve_dashboard`, `finalize_run`, `run_flash`, `flywheel`, `is_real_robot`, `supports_exploration`, `supports_human_interactive_exploration`).
 3. **Keep package imports lazy.** `environments/<category>/<robot>/__init__.py` and `robot_spec.py` must not import simulator, VLA, perception, or hardware SDK packages (`torch`, `mujoco`, `robosuite`, `libero`, `openpi`, `rlinf`, `sam3`, `isaacsim`, `curobo`, `pyrealsense2`, `franky_control`, `cv2`, `transformers`) at module top level. `import harnessvla`, `enumerate_robots()`, and `harnessvla --help` must work with only base dependencies.
 4. **Make daemon ownership explicit.** Spawn and wait for owned subprocesses through `try_spawn_server` and `try_wait_server`, roll back earlier daemons on startup failure via `stop_owned_daemons`, handle Dashboard component subsets when supported, and never terminate borrowed external endpoints.
@@ -28,11 +30,11 @@ Each concrete robot integration lives under `environments/<category>/<robot>/` a
 ### Add or extend a robot integration
 
 1. **Package exports (`environments/<category>/<robot>/__init__.py`).** Expose `get_robot_spec` and `get_toolkit` (prefer lazy `__getattr__` as in `environments/simulation/libero/__init__.py` and `environments/simulation/robotwin/__init__.py`).
-2. **Spec and config (`environments/<category>/<robot>/register_robot_environment.py`).** Populate `RobotSpec` and `RunConfig` for identity, prompts, CLI args (`add_cli_args`, `validate_args`), config parsing (`parse_config`), and runner hooks. Inspect current fields in `harnessvla/robots/robot_spec.py` instead of copying a stale sibling.
+2. **Spec and config (`environments/<category>/<robot>/register_robot_environment.py`).** Populate `RobotSpec` and `RunConfig` for identity, prompts, CLI args (`add_cli_args`, `validate_args`), config parsing (`parse_config`), and runner hooks. Inspect current fields in `harnessvla/environment_runtime/robot_spec.py` instead of copying a stale sibling.
 3. **Env/VLA RPC adapters.** Reuse `BaseEnvClient`/`BaseEnvFacade` and, when needed, `BaseVLAClient`/`BaseVLAFacade`. Match both sides of RPC routes, observation and action formats, reset/session semantics, and server constraints.
 4. **Toolkit and primitives.** Connect tool schemas, handlers, primitives, and state capture. Reuse `toolkits/` for opt-in RGB-D perception when applicable. Keep large observations out of tool-result text, and check tool exposure across supported planners.
 5. **Prompts.** Build `PromptBundle` from robot-owned templates. Verify rendered variables, tool names, and concise instructions, following [docs](../docs/SKILL.md) for prose quality.
-6. **Runtime lifecycle.** Implement `init_runtime` with `harnessvla/robots/manage_robot_services.py` helpers for both complete CLI startup and selected Dashboard component subsets. Keep robot-specific result schemas in `finalize_run`.
+6. **Runtime lifecycle.** Implement `init_runtime` with `harnessvla/environment_runtime/manage_robot_services.py` helpers for both complete CLI startup and selected Dashboard component subsets. Keep robot-specific result schemas in `finalize_run`.
 7. **Packaging, tests, and docs.** Add or update the `pyproject.toml` extra and `conflicts`, add offline unit tests under `tests/unit_tests/robots/<robot>/`, add real-component/policy-chain e2e tests under `tests/e2e_tests/<robot>/` reusing `tests/e2e_tests/environment_test_helpers.py`, and update paired EN/ZH docs and README highlights ([docs](../docs/SKILL.md)).
 
 ## Check
@@ -65,7 +67,7 @@ Then judge what the script cannot:
 1. **Offline unit tests** (always required before PR):
 
    ```bash
-   pytest tests/unit_tests/harnessvla/robots/ tests/unit_tests/robots/<robot>/ -v
+   pytest tests/unit_tests/harnessvla/environment_runtime/ tests/unit_tests/robots/<robot>/ -v
    ```
 
 2. **Supported GPU e2e suites** (on a host with one dedicated NVIDIA GPU, EGL, and the target's checkpoints/assets; check `nvidia-smi` first and never interrupt another user's job):

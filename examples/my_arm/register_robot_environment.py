@@ -5,9 +5,9 @@
 import argparse
 from pathlib import Path
 import yaml
+from harnessvla.environment_runtime.prompt_bundle import PromptBundle
+from harnessvla.environment_runtime.robot_spec import RobotSpec, RunConfig
 from harnessvla.memory import MemoryManager
-from harnessvla.robots.prompt_bundle import PromptBundle
-from harnessvla.robots.robot_spec import RobotSpec, RunConfig
 from harnessvla.session import EnvState
 from harnessvla.tools import Toolkit, ToolResult, tool
 from .read_joint_position import joint_angle, read_joint_state

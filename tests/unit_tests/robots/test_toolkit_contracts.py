@@ -15,7 +15,7 @@ from environments.simulation.robocasa.planner_tools import planner_tool_registra
 from environments.simulation.robotwin import register_robot_environment as robotwin_robot_spec
 from environments.simulation.robotwin.planner_tools import planner_tool_registration as robotwin_toolkit
 from harnessvla.dashboard.dashboard_events import NullDashboardEventSink
-from harnessvla.robots import RunConfig
+from harnessvla.environment_runtime import RunConfig
 from harnessvla.tools.shared_planner_tools import CommonTools
 
 

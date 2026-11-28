@@ -15,7 +15,7 @@ from environments.simulation.robotwin.register_robot_environment import (
     robotwin_state_change_timeout_s,
     robotwin_status_keys,
 )
-from harnessvla.robots.components.env_client_base import BaseEnvClient
+from harnessvla.environment_runtime.env_client_base import BaseEnvClient
 from harnessvla.utils.rpc import RpcClient
 
 

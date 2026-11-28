@@ -6,7 +6,7 @@
 import argparse
 import os
 import numpy as np
-from harnessvla.robots.components.am_facade_base import BaseVLAFacade
+from harnessvla.action_models.am_facade_base import BaseVLAFacade
 from harnessvla.utils.rpc.rpc_facade import default_session_timeout_s
 from harnessvla.utils.run_logging import get_logger
 
