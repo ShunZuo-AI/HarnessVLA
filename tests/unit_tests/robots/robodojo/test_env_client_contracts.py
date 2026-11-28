@@ -1,16 +1,15 @@
 # Copyright 2026 The RPent Authors.
-"""Environment execution receipts, observer delivery and recovery contracts."""
+# SPDX-License-Identifier: Apache-2.0
+
+"""验证环境客户端的状态连续性、动作回执、重置和错误处理。
+
+Environment execution receipts, observer delivery and recovery contracts."""
 
 from copy import deepcopy
-
 import numpy as np
 import pytest
-
-from robots.robodojo.env_client import (
-    ActionRejected,
-    ExecutionSyncError,
-)
-from robots.robodojo.primitives import RoboDojoPrimitives
+from environments.simulation.robodojo.planner_tools.robot_action_primitives import RoboDojoPrimitives
+from environments.simulation.robodojo.robot_connection_and_control.robot_command_client import ActionRejected, ExecutionSyncError
 
 
 def action():
@@ -18,7 +17,7 @@ def action():
 
 
 def feedback(events):
-    return [e for e in events if e["kind"] == "action_feedback"]
+    return [event for event in events if event["kind"] == "action_feedback"]
 
 
 def test_same_actions_with_and_without_observer_no_duplicate_frames(boundary):
@@ -29,11 +28,7 @@ def test_same_actions_with_and_without_observer_no_duplicate_frames(boundary):
         b.env.step(action())
         b.env.step_joint_update("left", gripper=0.2)
         b.env.step_joint_update("right", gripper=0.7)
-        assert b.calls[start:] == [
-            "env.step",
-            "env.step_joint_update",
-            "env.step_joint_update",
-        ]
+        assert b.calls[start:] == ["env.step", "env.step_joint_update", "env.step_joint_update"]
 
     sequence()
     baseline = deepcopy(b.applied)
@@ -46,9 +41,7 @@ def test_same_actions_with_and_without_observer_no_duplicate_frames(boundary):
         for key in before:
             np.testing.assert_array_equal(before[key], after[key])
     receipts = feedback(events)
-    assert [
-        (r["step_before"], r["step_after"], r["executed_actions"]) for r in receipts
-    ] == [(0, 1, 1), (1, 2, 1), (2, 3, 1)]
+    assert [(r["step_before"], r["step_after"], r["executed_actions"]) for r in receipts] == [(0, 1, 1), (1, 2, 1), (2, 3, 1)]
     assert [r["observation"]["state"]["counter"] for r in receipts] == [1, 2, 3]
     for _ in range(3):
         b.env.get_obs()
@@ -83,11 +76,7 @@ def test_uncertainty_latches_and_preserves_confirmed_progress(boundary, fault):
     events = []
 
     def observer(event):
-        if (
-            fault == "delivery"
-            and event["kind"] == "action_feedback"
-            and event["step_after"] == 2
-        ):
+        if fault == "delivery" and event["kind"] == "action_feedback" and event["step_after"] == 2:
             raise OSError("history delivery failed")
         events.append(event)
 
@@ -109,22 +98,12 @@ def test_uncertainty_latches_and_preserves_confirmed_progress(boundary, fault):
     primitive = RoboDojoPrimitives(env=b.env, check_cancelled=lambda: None)
     result = primitive.set_gripper(arm="right", val=0.7, steps=4).data
     assert b.native.take_action_cnt[0] == 2
-    assert result["executed_actions"] == (
-        2 if fault in ("delivery", "missing_obs") else 1
-    )
+    assert result["executed_actions"] == (2 if fault in ("delivery", "missing_obs") else 1)
     assert result["episode_status"]["step"] == result["executed_actions"]
     assert result["execution_uncertain"] is (fault not in ("delivery", "missing_obs"))
-    assert result["stop_reason"] == (
-        "synchronization_lost"
-        if fault in ("delivery", "missing_obs")
-        else "execution_unknown"
-    )
+    assert result["stop_reason"] == ("synchronization_lost" if fault in ("delivery", "missing_obs") else "execution_unknown")
     b.env.resume_execution()  # Resume never repairs lost synchronization.
-    for operation in (
-        b.env.require_policy_ready,
-        lambda: b.env.step_joint_update("right", gripper=0.7),
-        lambda: b.env.step(action()),
-    ):
+    for operation in (b.env.require_policy_ready, lambda: b.env.step_joint_update("right", gripper=0.7), lambda: b.env.step(action())):
         with pytest.raises(ExecutionSyncError):
             operation()
     assert len(b.applied) == 2
@@ -149,12 +128,8 @@ def test_episode_end_reset_and_cancel_are_distinct(boundary):
     b.env.step(action())
     assert b.env.episode_ended
     assert feedback(events)[-1]["truncated"]
-    assert [e["kind"] for e in events] == [
-        "attached",
-        "action_feedback",
-        "action_feedback",
-    ]
-    assert not any(e["kind"] == "reset" for e in events)
+    assert [event["kind"] for event in events] == ["attached", "action_feedback", "action_feedback"]
+    assert not any(event["kind"] == "reset" for event in events)
     with pytest.raises(ExecutionSyncError):
         b.env.step_joint_update("right", gripper=0.7)
     b.env.reset()

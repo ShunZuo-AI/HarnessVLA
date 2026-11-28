@@ -1,36 +1,29 @@
 # Copyright 2026 The RPent Authors.
-"""Awomo05 native model configuration, observations, actions and history."""
+# SPDX-License-Identifier: Apache-2.0
+
+"""验证Awomo05 的会话、历史观测与动作协议。
+
+Awomo05 native model configuration, observations, actions and history."""
 
 import sys
 from types import SimpleNamespace
-
 import numpy as np
 import pytest
-
-from robots.robodojo import awomo05_server as server
-from robots.robodojo.access import ARX_X5_JOINT_FIELDS, CAMERAS
-from robots.robodojo.awomo05_client import Awomo05Client
-from robots.robodojo.primitives import RoboDojoPrimitives
-from rpent.tools.toolkit import ToolCancelled
+from environments.simulation.robodojo.action_models import awomo05_server as server
+from environments.simulation.robodojo.action_models.awomo05_client import Awomo05Client
+from environments.simulation.robodojo.planner_tools.robot_action_primitives import RoboDojoPrimitives
+from environments.simulation.robodojo.robot_connection_and_control.read_environment_state import CAMERAS, arx_x5_joint_fields
+from harnessvla.tools.schedule_planner_tools import ToolCancelled
 
 
 def test_native_payload_keeps_camera_colors_and_named_joint_order():
     calls = []
-    state = {
-        key: np.full(size, index, np.float32)
-        for index, (key, size) in enumerate(ARX_X5_JOINT_FIELDS.items())
-    }
+    state = {key: np.full(size, index, np.float32) for index, (key, size) in enumerate(arx_x5_joint_fields.items())}
     image = np.array([[[255, 17, 3]]], dtype=np.uint8)
-    obs = {
+    observation = {
         "state": state,
         "vision": {
-            camera: {
-                "color": image.copy(),
-                "depth": np.ones((1, 1)),
-                "intrinsic_matrix": np.eye(3),
-                "extrinsic_matrix": np.eye(4),
-            }
-            for camera in CAMERAS
+            camera: {"color": image.copy(), "depth": np.ones((1, 1)), "intrinsic_matrix": np.eye(3), "extrinsic_matrix": np.eye(4)} for camera in CAMERAS
         },
         "instruction": "stack blocks",
     }
@@ -40,22 +33,19 @@ def test_native_payload_keeps_camera_colors_and_named_joint_order():
         calls.append((method, kwargs))
         return actions
 
-    client = Awomo05Client(SimpleNamespace(call=call))
-    client.update_obs(obs, 0)
+    awomo05_client = Awomo05Client(SimpleNamespace(call=call))
+    awomo05_client.update_obs(observation, 0)
     sent = calls[-1][1]["args"][0]
-    assert sent["instruction"] == obs["instruction"]
-    assert all(sent["state"][key] is state[key] for key in ARX_X5_JOINT_FIELDS)
-    assert all(
-        sent["vision"][name]["color"] is obs["vision"][name]["color"]
-        for name in CAMERAS
-    )
+    assert sent["instruction"] == observation["instruction"]
+    assert all(sent["state"][key] is state[key] for key in arx_x5_joint_fields)
+    assert all(sent["vision"][name]["color"] is observation["vision"][name]["color"] for name in CAMERAS)
     assert all(set(camera) == {"color"} for camera in sent["vision"].values())
-    assert all("depth" in camera for camera in obs["vision"].values())
-    np.testing.assert_array_equal(obs["vision"][CAMERAS[0]]["color"], image)
-    assert client.get_action() is actions
-    obs["vision"].pop(CAMERAS[-1])
+    assert all("depth" in camera for camera in observation["vision"].values())
+    np.testing.assert_array_equal(observation["vision"][CAMERAS[0]]["color"], image)
+    assert awomo05_client.get_action() is actions
+    observation["vision"].pop(CAMERAS[-1])
     with pytest.raises(KeyError, match="cam_right_wrist"):
-        client.update_obs(obs, 1)
+        awomo05_client.update_obs(observation, 1)
 
 
 @pytest.mark.parametrize(
@@ -64,18 +54,18 @@ def test_native_payload_keeps_camera_colors_and_named_joint_order():
         [],
         [[0.0] * 14] * 8,
         [{"left_arm_joint_state": [0] * 6}] * 8,
-        [{key: [float("nan")] * size for key, size in ARX_X5_JOINT_FIELDS.items()}] * 8,
-        [{key: [0] * size for key, size in ARX_X5_JOINT_FIELDS.items()}] * 7,
-        [{key: [0] * size for key, size in ARX_X5_JOINT_FIELDS.items()}] * 9,
+        [{key: [float("nan")] * size for key, size in arx_x5_joint_fields.items()}] * 8,
+        [{key: [0] * size for key, size in arx_x5_joint_fields.items()}] * 7,
+        [{key: [0] * size for key, size in arx_x5_joint_fields.items()}] * 9,
     ],
 )
 def test_invalid_native_actions_are_rejected(actions):
     def call(method, **kwargs):
         return actions
 
-    client = Awomo05Client(SimpleNamespace(call=call))
+    awomo05_client = Awomo05Client(SimpleNamespace(call=call))
     with pytest.raises(ValueError):
-        client.get_action()
+        awomo05_client.get_action()
 
 
 @pytest.fixture
@@ -96,81 +86,51 @@ def resources(tmp_path):
         path = tmp_path / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("")
-    (tmp_path / "policy/XPolicyLab/policy/Awomo05/deploy.yml").write_text(
-        "history_enabled: true\nnum_inference_steps: 10\neval_batch: true\n"
-    )
+    (tmp_path / "policy/XPolicyLab/policy/Awomo05/deploy.yml").write_text("history_enabled: true\nnum_inference_steps: 10\neval_batch: true\n")
     return tmp_path
 
 
 @pytest.fixture
 def native_model(resources, monkeypatch):
-    native = SimpleNamespace(
-        history_grid=object(),
-        replan_steps=8,
-        run_cfg=SimpleNamespace(data=SimpleNamespace(train={"history": {"fps": 25}})),
-    )
+    native = SimpleNamespace(history_grid=object(), replan_steps=8, run_cfg=SimpleNamespace(data=SimpleNamespace(train={"history": {"fps": 25}})))
 
     def load(cfg):
         native.model_cfg = cfg
         return native
 
-    monkeypatch.setitem(
-        sys.modules,
-        "XPolicyLab.policy.Awomo05.model",
-        SimpleNamespace(RAW_FPS=25, Model=load, _opt_float=lambda v: v),
-    )
+    monkeypatch.setitem(sys.modules, "XPolicyLab.policy.Awomo05.model", SimpleNamespace(RAW_FPS=25, Model=load, _opt_float=lambda v: v))
     monkeypatch.setattr(sys, "path", list(sys.path))
-    monkeypatch.setattr(
-        sys, "argv", ["server", "--model-path", str(resources), "--port", "9005"]
-    )
+    monkeypatch.setattr(sys, "argv", ["server", "--model-path", str(resources), "--port", "9005"])
 
     def bind(facade, *args):
         facade._shutdown_event.set()
-        return SimpleNamespace(
-            serve_forever=lambda: None, shutdown=lambda: None, server_close=lambda: None
-        )
+        return SimpleNamespace(serve_forever=lambda: None, shutdown=lambda: None, server_close=lambda: None)
 
     monkeypatch.setattr(server.Awomo05Facade, "_bind_and_announce", bind)
     return native
 
 
-def test_resource_root_supplies_model_config_without_environment(
-    resources, native_model, monkeypatch
-):
+def test_resource_root_supplies_model_config_without_environment(resources, native_model, monkeypatch):
     monkeypatch.setenv("AWOMO05_WEIGHTS", "/unrelated/weights")
     server.main()
-    cfg = native_model.model_cfg
-    assert cfg["ckpt"] == str(resources / "checkpoints/model.pt")
-    assert cfg["dataset_stats_path"] == str(
-        resources / "checkpoints/dataset_stats.json"
+    config = native_model.model_cfg
+    assert config["ckpt"] == str(resources / "checkpoints/model.pt")
+    assert config["dataset_stats_path"] == str(resources / "checkpoints/dataset_stats.json")
+    assert config["flux2_base_path"] == str(resources / "checkpoints/flux2-klein-base-4b/flux-2-klein-base-4b.safetensors")
+    assert config["ae_path"] == str(resources / "checkpoints/flux2-dev/ae.safetensors")
+    assert config["qwen_vl_path"] == str(resources / "checkpoints/Qwen3-VL-4B-Instruct")
+    assert config["history_enabled"] and config["num_inference_steps"] == 10
+    assert (config["env_cfg_type"], config["action_type"], config["input_color_order"], config["replan_steps"], config["seed"]) == (
+        "arx_x5",
+        "joint",
+        "bgr",
+        8,
+        0,
     )
-    assert cfg["flux2_base_path"] == str(
-        resources / "checkpoints/flux2-klein-base-4b/flux-2-klein-base-4b.safetensors"
-    )
-    assert cfg["ae_path"] == str(resources / "checkpoints/flux2-dev/ae.safetensors")
-    assert cfg["qwen_vl_path"] == str(resources / "checkpoints/Qwen3-VL-4B-Instruct")
-    assert cfg["history_enabled"] and cfg["num_inference_steps"] == 10
-    assert (
-        cfg["env_cfg_type"],
-        cfg["action_type"],
-        cfg["input_color_order"],
-        cfg["replan_steps"],
-        cfg["seed"],
-    ) == ("arx_x5", "joint", "bgr", 8, 0)
-    assert sys.path[:2] == [
-        str(resources / "policy"),
-        str(resources / "policy/XPolicyLab"),
-    ]
+    assert sys.path[:2] == [str(resources / "policy"), str(resources / "policy/XPolicyLab")]
 
 
-@pytest.mark.parametrize(
-    "missing",
-    [
-        "checkpoints/model.pt",
-        "checkpoints/dataset_stats.json",
-        "policy/env_cfg/robot/_robot_info.json",
-    ],
-)
+@pytest.mark.parametrize("missing", ["checkpoints/model.pt", "checkpoints/dataset_stats.json", "policy/env_cfg/robot/_robot_info.json"])
 def test_missing_resources_fail_before_model_import(resources, missing):
     (resources / missing).unlink()
     with pytest.raises(FileNotFoundError, match=missing):
@@ -179,34 +139,16 @@ def test_missing_resources_fail_before_model_import(resources, missing):
 
 @pytest.mark.parametrize(
     "history_fps,history_enabled,replan_steps,error",
-    [
-        (None, True, 8, None),
-        (25, True, 8, None),
-        (10, True, 8, "25 Hz"),
-        (25, False, 8, "enabled history"),
-        (25, True, 4, "8 executed steps"),
-    ],
+    [(None, True, 8, None), (25, True, 8, None), (10, True, 8, "25 Hz"), (25, False, 8, "enabled history"), (25, True, 4, "8 executed steps")],
 )
-def test_model_loading_checks_only_history_timing_and_chunk_size(
-    resources,
-    native_model,
-    monkeypatch,
-    history_fps,
-    history_enabled,
-    replan_steps,
-    error,
-):
+def test_model_loading_checks_only_history_timing_and_chunk_size(resources, native_model, monkeypatch, history_fps, history_enabled, replan_steps, error):
     import signal
 
     previous = signal.getsignal(signal.SIGTERM)
     native_model.history_grid = object() if history_enabled else None
     native_model.replan_steps = replan_steps
-    with (resources / "policy/XPolicyLab/policy/Awomo05/deploy.yml").open(
-        "a"
-    ) as stream:
-        stream.write(
-            f"history_fps: {history_fps if history_fps is not None else 'null'}\n"
-        )
+    with (resources / "policy/XPolicyLab/policy/Awomo05/deploy.yml").open("a") as stream:
+        stream.write(f"history_fps: {history_fps if history_fps is not None else 'null'}\n")
     served = []
 
     serve = server.Awomo05Facade.serve
@@ -227,9 +169,7 @@ def test_model_loading_checks_only_history_timing_and_chunk_size(
 
 
 @pytest.mark.parametrize("failure", ["changed", "unavailable"])
-def test_task_instruction_comes_from_initial_observation_without_extra_queries(
-    monkeypatch, failure, episode_policy, fake_env
-):
+def test_task_instruction_comes_from_initial_observation_without_extra_queries(monkeypatch, failure, episode_policy, fake_env):
     native, policy = fake_env(100), episode_policy()
     initial = native.get_obs()
     queries = []
@@ -254,12 +194,7 @@ def test_task_instruction_comes_from_initial_observation_without_extra_queries(
 
     monkeypatch.setattr(native, "get_obs", observation)
     monkeypatch.setattr(native, "get_task_language", task_language)
-    primitive = RoboDojoPrimitives(
-        env=native,
-        vla_client=policy,
-        vla_backend="awomo05",
-        check_cancelled=lambda: None,
-    )
+    primitive = RoboDojoPrimitives(env=native, vla_client=policy, vla_backend="awomo05", check_cancelled=lambda: None)
     try:
         for _ in range(2):
             result = primitive.awomo05_act()
@@ -267,10 +202,7 @@ def test_task_instruction_comes_from_initial_observation_without_extra_queries(
             assert result.data["executed_steps"] == 8
         assert native.frame == 16
         assert queries == []
-        assert [e for e in policy.events if e[0] == "infer"] == [
-            ("infer", 0),
-            ("infer", 8),
-        ]
+        assert [e for e in policy.events if e[0] == "infer"] == [("infer", 0), ("infer", 8)]
         assert instructions == ["stack the blocks"] * 17
         initial["instruction"] = "Another task"
         native.reset()
@@ -281,19 +213,10 @@ def test_task_instruction_comes_from_initial_observation_without_extra_queries(
         primitive.close()
 
 
-@pytest.mark.parametrize(
-    "failure", [TimeoutError("model result uncertain"), ToolCancelled("lost inference")]
-)
-def test_model_inference_failure_also_blocks_native_primitives(
-    failure, episode_policy, fake_env
-):
+@pytest.mark.parametrize("failure", [TimeoutError("model result uncertain"), ToolCancelled("lost inference")])
+def test_model_inference_failure_also_blocks_native_primitives(failure, episode_policy, fake_env):
     native, client = fake_env(), episode_policy()
-    executor = RoboDojoPrimitives(
-        env=native,
-        vla_client=client,
-        check_cancelled=lambda: None,
-        vla_backend="awomo05",
-    )
+    executor = RoboDojoPrimitives(env=native, vla_client=client, check_cancelled=lambda: None, vla_backend="awomo05")
 
     def fail():
         raise failure
@@ -307,11 +230,7 @@ def test_model_inference_failure_also_blocks_native_primitives(
         blocked = executor.awomo05_act(chunks=1)
         assert blocked.is_error and blocked.data["executed_steps"] == 0
         assert "unavailable" in blocked.data["error"]
-        result = (
-            RoboDojoPrimitives(env=native, check_cancelled=lambda: None)
-            .set_gripper(arm="left", val=0.7, steps=2)
-            .data
-        )
+        result = RoboDojoPrimitives(env=native, check_cancelled=lambda: None).set_gripper(arm="left", val=0.7, steps=2).data
         assert result["stop_reason"] == "synchronization_lost"
         assert result["executed_actions"] == native.frame == 0
         assert client.events.count(("reset",)) == 1
@@ -320,33 +239,25 @@ def test_model_inference_failure_also_blocks_native_primitives(
 
 
 def test_history_tracks_executed_actions_and_resets(policy_runtime):
-    env, policy, primitive = policy_runtime("awomo05")
+    environment, policy, primitive = policy_runtime("awomo05")
     assert primitive.awomo05_act().data["executed_steps"] == 8
     assert primitive.set_gripper(arm="left", val=0.7, steps=1).data["completed"]
     assert primitive.awomo05_act().data["executed_steps"] == 8
-    assert [e[1] for e in policy.events if e[0] == "observe"] == list(range(18))
-    assert [e[1] for e in policy.events if e[0] == "infer"] == [0, 9]
-    env.reset()
+    assert [event[1] for event in policy.events if event[0] == "observe"] == list(range(18))
+    assert [event[1] for event in policy.events if event[0] == "infer"] == [0, 9]
+    environment.reset()
     assert primitive.awomo05_act().data["executed_steps"] == 8
-    assert policy.events[-11:] == [
-        ("reset",),
-        ("observe", 0),
-        ("infer", 0),
-        *[("observe", step) for step in range(1, 9)],
-    ]
+    assert policy.events[-11:] == [("reset",), ("observe", 0), ("infer", 0), *[("observe", step) for step in range(1, 9)]]
     primitive.close()
     primitive.close()
     assert policy.events.count(("end",)) == 1
-    assert not env.closed
+    assert not environment.closed
 
 
 @pytest.mark.parametrize("invalid", ["state", "rgb", "instruction"])
 def test_invalid_observation_does_not_reach_model(fake_env, invalid):
     calls = []
-    model = SimpleNamespace(
-        reset=lambda: calls.append("reset"),
-        update_obs=lambda obs: calls.append("update_obs"),
-    )
+    model = SimpleNamespace(reset=lambda: calls.append("reset"), update_obs=lambda obs: calls.append("update_obs"))
     facade = server.Awomo05Facade(model)
     obs = fake_env().get_obs()
     if invalid == "state":
@@ -369,13 +280,8 @@ def test_invalid_observation_does_not_reach_model(fake_env, invalid):
 @pytest.fixture
 def awomo_service():
     history = []
-    actions = [{key: np.zeros(size) for key, size in ARX_X5_JOINT_FIELDS.items()}] * 8
-    model = SimpleNamespace(
-        history=history,
-        reset=history.clear,
-        update_obs=history.append,
-        get_action=lambda: actions,
-    )
+    actions = [{key: np.zeros(size) for key, size in arx_x5_joint_fields.items()}] * 8
+    model = SimpleNamespace(history=history, reset=history.clear, update_obs=history.append, get_action=lambda: actions)
     facade = server.Awomo05Facade(model)
 
     def connect(session):
@@ -384,9 +290,7 @@ def awomo_service():
         def call(method, *, args=(), kwargs=None, **options):
             return facade._dispatch(method, args, kwargs or {}, session_id=session)
 
-        return Awomo05Client(
-            SimpleNamespace(call=call, close=lambda: facade.drop_session(session))
-        )
+        return Awomo05Client(SimpleNamespace(call=call, close=lambda: facade.drop_session(session)))
 
     yield model, connect
     facade.close()
@@ -400,10 +304,10 @@ def test_native_history_has_one_owner_and_ordered_observations(awomo_service, fa
         other.reset_session()
     with pytest.raises(RuntimeError, match="observation"):
         owner.get_action()
-    obs = fake_env().get_obs()
-    owner.update_obs(obs, 0)
+    observation = fake_env().get_obs()
+    owner.update_obs(observation, 0)
     with pytest.raises(ValueError, match="Expected observation step 1"):
-        owner.update_obs(obs, 0)
+        owner.update_obs(observation, 0)
     for _ in range(2):
         assert len(owner.get_action()) == 8
     assert len(model.history) == 1
@@ -411,23 +315,21 @@ def test_native_history_has_one_owner_and_ordered_observations(awomo_service, fa
     other.reset_session()
     assert model.history == []
     with pytest.raises(RuntimeError, match="acquire"):
-        owner.update_obs(obs, 0)
+        owner.update_obs(observation, 0)
     other.close()
     owner.reset_session()
-    owner.update_obs(obs, 0)
+    owner.update_obs(observation, 0)
     assert len(owner.get_action()) == 8
     owner.close()
 
 
 @pytest.mark.parametrize("method", ["reset", "update_obs", "get_action"])
-def test_native_model_failure_requires_episode_reset(
-    awomo_service, fake_env, monkeypatch, method
-):
+def test_native_model_failure_requires_episode_reset(awomo_service, fake_env, monkeypatch, method):
     model, connect = awomo_service
     client = connect("owner")
-    obs = fake_env().get_obs()
+    observation = fake_env().get_obs()
     client.reset_session()
-    client.update_obs(obs, 0)
+    client.update_obs(observation, 0)
 
     def fail(*args):
         raise RuntimeError("native model failed after mutation")
@@ -435,15 +337,11 @@ def test_native_model_failure_requires_episode_reset(
     with monkeypatch.context() as patch:
         patch.setattr(model, method, fail)
         with pytest.raises(RuntimeError, match="native model failed"):
-            {
-                "reset": client.reset_session,
-                "update_obs": lambda: client.update_obs(obs, 1),
-                "get_action": client.get_action,
-            }[method]()
+            {"reset": client.reset_session, "update_obs": lambda: client.update_obs(observation, 1), "get_action": client.get_action}[method]()
         with pytest.raises(RuntimeError, match="uncertain"):
             client.get_action()
     client.reset_session()
-    client.update_obs(obs, 0)
+    client.update_obs(observation, 0)
     assert len(model.history) == 1
     assert len(client.get_action()) == 8
     client.close()

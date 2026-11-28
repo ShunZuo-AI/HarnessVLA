@@ -1,36 +1,24 @@
 # Copyright 2026 The RPent Authors.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     https://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
-"""EFE raw tools report only public service data."""
+"""验证机器人向规划器开放的工具。
+
+EFE raw tools report only public service data."""
 
 from __future__ import annotations
-
 import io
-
 import imageio.v2 as imageio
 import numpy as np
 import pytest
-
-from robots.efe.tools import EfeTools, dump_state, proprio_map, view_env_state
-from rpent.session import EnvState
+from environments.simulation.efe.planner_tools.arm_actions_and_observations import EfeTools, dump_state, proprio_map, view_env_state
+from harnessvla.session import EnvState
 from tests.unit_tests.robots.efe.efe_support import FakeEfeClient
 
 
 @pytest.fixture
 def tools(tmp_path):
-    client = FakeEfeClient()
-    return EfeTools(client=client, state=EnvState(tmp_path)), client
+    fake_efe_client = FakeEfeClient()
+    return EfeTools(client=fake_efe_client, state=EnvState(tmp_path)), fake_efe_client
 
 
 def test_spec_reports_action_layout_and_kinematics(tools):
@@ -65,12 +53,12 @@ def test_observe_returns_images_and_named_proprioception(tools):
 
 
 def test_observe_returns_and_records_camera_geometry(tmp_path):
-    client = FakeEfeClient()
+    fake_efe_client = FakeEfeClient()
     state = EnvState(tmp_path)
-    service = EfeTools(client=client, state=state)
+    service = EfeTools(client=fake_efe_client, state=state)
     calibration = {"wrist_cam": {"intrinsic_cv": [[10.0, 0.0, 2.0]]}}
     extrinsics = {"wrist_cam": np.asarray([[[1.0, 0.0, 0.0, 0.1]]])}
-    observe = client.observe
+    observe = fake_efe_client.observe
 
     def calibrated_observe(cameras=None, *, depth=False, video="frames"):
         result = observe(cameras=cameras, depth=depth, video=video)
@@ -78,28 +66,16 @@ def test_observe_returns_and_records_camera_geometry(tmp_path):
         result.extrinsic_cv = extrinsics
         return result
 
-    client.observe = calibrated_observe
+    fake_efe_client.observe = calibrated_observe
 
     result = service.efe_observe(cameras=["wrist_cam"], depth=True)
 
     assert result.data["camera_calibration"] == calibration
-    assert result.data["frame_extrinsics_cv"] == {
-        "wrist_cam": extrinsics["wrist_cam"].tolist()
-    }
-    dump_state(
-        client,
-        state,
-        command={},
-        result={},
-        elapsed_s=0.1,
-        frames=service.latest_frames(),
-        camera_geometry=service.latest_camera_geometry(),
-    )
+    assert result.data["frame_extrinsics_cv"] == {"wrist_cam": extrinsics["wrist_cam"].tolist()}
+    dump_state(fake_efe_client, state, command={}, result={}, elapsed_s=0.1, frames=service.latest_frames(), camera_geometry=service.latest_camera_geometry())
     view = view_env_state(-1, state=state)
     assert view.data["state"]["camera_calibration"] == calibration
-    assert (
-        view.data["state"]["frame_extrinsics_cv"] == result.data["frame_extrinsics_cv"]
-    )
+    assert view.data["state"]["frame_extrinsics_cv"] == result.data["frame_extrinsics_cv"]
 
 
 def test_observe_depth_is_saved_as_an_artifact(tools, tmp_path):
@@ -122,26 +98,17 @@ def test_observe_keeps_the_labels_in_response_order(tools):
 
 
 def test_observe_saves_frames_for_view_env_state(tmp_path):
-    client = FakeEfeClient()
+    fake_efe_client = FakeEfeClient()
     state = EnvState(tmp_path)
-    service = EfeTools(client=client, state=state)
+    service = EfeTools(client=fake_efe_client, state=state)
 
     service.efe_observe(cameras=["wrist_cam"])
-    dump_state(
-        client,
-        state,
-        command={},
-        result={},
-        elapsed_s=0.1,
-        frames=service.latest_frames(),
-    )
+    dump_state(fake_efe_client, state, command={}, result={}, elapsed_s=0.1, frames=service.latest_frames())
     view = view_env_state(-1, state=state)
 
     assert len(view.images) == 1
     assert "wrist_cam" in view.data["camera_images"]
-    assert view.data["camera_images"]["wrist_cam"].endswith(
-        "camera_wrist_cam_ep000_s000000.png"
-    )
+    assert view.data["camera_images"]["wrist_cam"].endswith("camera_wrist_cam_ep000_s000000.png")
 
 
 def test_view_state_before_the_first_record_reports_a_clean_error(tmp_path):
@@ -154,10 +121,10 @@ def test_view_state_before_the_first_record_reports_a_clean_error(tmp_path):
 
 
 def test_view_state_without_an_observation_has_no_images(tmp_path):
-    client = FakeEfeClient()
+    fake_efe_client = FakeEfeClient()
     state = EnvState(tmp_path)
 
-    dump_state(client, state, command={}, result={}, elapsed_s=0.1)
+    dump_state(fake_efe_client, state, command={}, result={}, elapsed_s=0.1)
     view = view_env_state(-1, state=state)
 
     assert view.images == []
@@ -170,10 +137,7 @@ def test_a_reset_keeps_the_frames_of_the_previous_episode(tmp_path):
 
         def observe(self, cameras=None, *, depth=False, video="frames"):
             result = super().observe(cameras=cameras, depth=depth, video=video)
-            result.last = {
-                name: np.full_like(frame, self.value)
-                for name, frame in result.last.items()
-            }
+            result.last = {name: np.full_like(frame, self.value) for name, frame in result.last.items()}
             return result
 
     client = EpisodeFrames({**FakeEfeClient().spec, "budget": {"reset": 2}})
@@ -181,37 +145,19 @@ def test_a_reset_keeps_the_frames_of_the_previous_episode(tmp_path):
     service = EfeTools(client=client, state=state)
 
     service.efe_observe(cameras=["wrist_cam"])
-    dump_state(
-        client,
-        state,
-        command={},
-        result={},
-        elapsed_s=0.1,
-        frames=service.latest_frames(),
-    )
+    dump_state(client, state, command={}, result={}, elapsed_s=0.1, frames=service.latest_frames())
     client.value = 200
     client.reset()
     service.efe_observe(cameras=["wrist_cam"])
-    dump_state(
-        client,
-        state,
-        command={},
-        result={},
-        elapsed_s=0.1,
-        frames=service.latest_frames(),
-    )
+    dump_state(client, state, command={}, result={}, elapsed_s=0.1, frames=service.latest_frames())
 
     first = view_env_state(0, state=state)
     second = view_env_state(1, state=state)
 
     assert first.data["state"]["episode"] == 0
     assert second.data["state"]["episode"] == 1
-    assert first.data["camera_images"]["wrist_cam"].endswith(
-        "camera_wrist_cam_ep000_s000000.png"
-    )
-    assert second.data["camera_images"]["wrist_cam"].endswith(
-        "camera_wrist_cam_ep001_s000000.png"
-    )
+    assert first.data["camera_images"]["wrist_cam"].endswith("camera_wrist_cam_ep000_s000000.png")
+    assert second.data["camera_images"]["wrist_cam"].endswith("camera_wrist_cam_ep001_s000000.png")
     assert imageio.imread(io.BytesIO(first.images[0]))[0, 0, 0] == 0
     assert imageio.imread(io.BytesIO(second.images[0]))[0, 0, 0] == 200
 
@@ -243,51 +189,40 @@ def test_status_reports_exactly_the_service_fields(tools):
 
     data = service.efe_status().data
 
-    assert data == {
-        "step": 0,
-        "calls": 0,
-        "control_steps": 0,
-        "done": False,
-        "reason": None,
-        "elapsed_s": 0.0,
-        "resets_left": 0,
-        "episode": 1,
-    }
+    assert data == {"step": 0, "calls": 0, "control_steps": 0, "done": False, "reason": None, "elapsed_s": 0.0, "resets_left": 0, "episode": 1}
 
 
 def test_reset_reports_the_new_episode(tmp_path):
     spec = {**FakeEfeClient().spec, "budget": {"reset": 5}}
-    client = FakeEfeClient(spec)
-    service = EfeTools(client=client, state=EnvState(tmp_path))
+    fake_efe_client = FakeEfeClient(spec)
+    service = EfeTools(client=fake_efe_client, state=EnvState(tmp_path))
 
     data = service.efe_reset(cameras=["wrist_cam"]).data
 
-    assert client.reset_calls == 1
+    assert fake_efe_client.reset_calls == 1
     assert data["episode"] == 2
     assert data["resets_left"] == 4
 
 
 def test_end_episode_reports_the_service_status(tmp_path):
     spec = {**FakeEfeClient().spec, "success_signal": "hidden"}
-    client = FakeEfeClient(spec)
-    service = EfeTools(client=client, state=EnvState(tmp_path))
+    fake_efe_client = FakeEfeClient(spec)
+    service = EfeTools(client=fake_efe_client, state=EnvState(tmp_path))
 
     data = service.efe_end_episode().data
 
-    assert client.finish_calls == 1
+    assert fake_efe_client.finish_calls == 1
     assert data["ok"] is True
     assert data["reason"] == "finished"
 
 
 def test_a_finished_episode_records_no_extra_observation(tmp_path):
-    client = FakeEfeClient({**FakeEfeClient().spec, "success_signal": "hidden"})
+    fake_efe_client = FakeEfeClient({**FakeEfeClient().spec, "success_signal": "hidden"})
     state = EnvState(tmp_path)
-    service = EfeTools(client=client, state=state)
+    service = EfeTools(client=fake_efe_client, state=state)
     service.efe_end_episode()
-    client.last_meta = {}
+    fake_efe_client.last_meta = {}
 
-    dump_state(
-        client, state, command={"tool": "efe_end_episode"}, result={}, elapsed_s=0.1
-    )
+    dump_state(fake_efe_client, state, command={"tool": "efe_end_episode"}, result={}, elapsed_s=0.1)
 
-    assert client.observe_calls == 0
+    assert fake_efe_client.observe_calls == 0

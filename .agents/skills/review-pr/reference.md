@@ -16,19 +16,19 @@ Checklist for step 5 of [SKILL.md](SKILL.md), ordered by finding category. Desig
 
 ## design
 
-A mismatch with RPent conventions, bloated workaround, or dead boilerplate is a design defect, not a style nit.
+A mismatch with HarnessVLA conventions, bloated workaround, or dead boilerplate is a design defect, not a style nit.
 
 - [ ] **Sibling**: matches the newest idiomatic sibling on `main` (`git log "$BASE" -- <dir>`), not legacy boilerplate.
-- [ ] **Patterns**: follows [code/patterns.md § Design](../code/patterns.md#design) (no robot/planner-name branches in shared code, contained robot code under `robots/<robot>/`, single-owner abstractions, fix at owning layer, direct common path, preserved behavior).
+- [ ] **Patterns**: follows [code/patterns.md § Design](../code/patterns.md#design) (no robot/planner-name branches in shared code, contained robot code under `environments/<category>/<robot>/`, single-owner abstractions, fix at owning layer, direct common path, preserved behavior).
 - [ ] **Extension points**: plugs into `RobotSpec`, `Toolkit`, `Planner`, `BaseEnvClient`/`BaseVLAClient`/`BaseWAMClient`, `runtime.py` helpers, and `toolkits/`.
-- [ ] **Lazy imports and packaging**: optional simulator/VLA/hardware imports stay inside use sites; `import rpent`, `enumerate_robots()`, and `rpent --help` work with base dependencies only.
+- [ ] **Lazy imports and packaging**: optional simulator/VLA/hardware imports stay inside use sites; `import harnessvla`, `enumerate_robots()`, and `harnessvla --help` work with base dependencies only.
 - [ ] **Test-driven guards**: no product code weakened for incomplete test mocks/stubs (`getattr`/`hasattr` or fallback branches); fix the test instead.
 - [ ] **Prompts and tools**: rendered variables and tool names match `Toolkit.list_tools()` across planners; large payloads stay out of tool-result text; instructions stay concise.
 - [ ] **Dead code and scope creep**: every new function, field, flag, and prompt variable has a consumer; no unrelated reformatting or extra edits.
 
 ## reuse
 
-- [ ] **Duplication**: reuses existing RPent and RLinf helpers (`rpent/robots/components/`, `rpent/robots/runtime.py`, `rpent/utils/rpc/`, `rpent/utils/daemon.py`, `toolkits/`, `tests/e2e_tests/common.py`, and shared docs guides/partials).
+- [ ] **Duplication**: reuses existing HarnessVLA and RLinf helpers (`harnessvla/robots/components/`, `harnessvla/robots/manage_robot_services.py`, `harnessvla/utils/rpc/`, `harnessvla/utils/manage_background_processes.py`, `toolkits/`, `tests/e2e_tests/environment_test_helpers.py`, and shared docs guides/partials).
 - [ ] **Citation**: cite the existing helper as `main:<path>:<line>` when flagging reuse; name the closest comparison when nothing applies.
 
 ## tests, docs, and docs-style
@@ -36,11 +36,11 @@ A mismatch with RPent conventions, bloated workaround, or dead boilerplate is a 
 Area scripts and checklists run in step 6 ([code § Check](../code/SKILL.md#check), [robots § Check](../robots/SKILL.md#check), [docs § Check](../docs/SKILL.md#check)). Review these PR-wide checks alongside them:
 
 - [ ] **Coverage and completeness**: user-facing changes include offline CPU tests that fail without the change; new robot integrations ship `pyproject.toml` extras/conflicts, offline unit tests, real-component/policy-chain e2e tests, paired EN/ZH docs, and README highlights.
-- [ ] **Docs readability (fresh agent)**: run a fresh-agent pass (no `rpent/`, `robots/`, or `toolkits/` context) following [docs § Check](../docs/SKILL.md#check) and `docs/rules/` for plain human prose, native Chinese, concise main paths, no internal code citations or developer internals leaking into user guides, no non-runnable placeholder examples (`example.com`), and no negative-contrast restatement.
+- [ ] **Docs readability (fresh agent)**: run a fresh-agent pass (no `harnessvla/`, `robots/`, or `toolkits/` context) following [docs § Check](../docs/SKILL.md#check) and `docs/rules/` for plain human prose, native Chinese, concise main paths, no internal code citations or developer internals leaking into user guides, no non-runnable placeholder examples (`example.com`), and no negative-contrast restatement.
 - [ ] **Sibling alignment**: compare new simulator/robot guides against the closest current sibling on `main` and check `conf.py` redirects for moved pages.
 
 ## style
 
-Flag only real problems; Ruff lint/format, `__init__.py`, and license headers come from `code/check.py`, and code conventions from [code/patterns.md § Code](../code/patterns.md#code).
+Flag only real problems; Ruff lint/format, `__init__.py`, and license headers come from `code/check_code_changes.py`, and code conventions from [code/patterns.md § Code](../code/patterns.md#code).
 
 - [ ] **Commits and PR metadata**: Conventional Commits on commits; valid PR title, filled Description/Testing/Manual verification/Checklist (`lint_pr.py lint --pr <N>`).

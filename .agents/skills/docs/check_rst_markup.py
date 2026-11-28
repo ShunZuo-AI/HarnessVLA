@@ -1,53 +1,11 @@
 #!/usr/bin/env python3
 # Copyright 2026 The RPent Authors.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     https://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
-"""Check RST inline markup against the docutils recognition rules.
-
-docutils only recognises inline markup when the start-string is preceded by
-whitespace, an *opener* or a *delimiter*, and the end-string is followed by
-whitespace, a *closer* or a *delimiter*. Full-width CJK punctuation splits
-across those classes in ways that are easy to get wrong:
-
-    （《        openers  -> fine before markup, NOT allowed after it
-    ）》”’      closers  -> fine after markup
-    ，、：；。—  delimiters -> fine on either side
-
-So a Chinese page that writes `` ``KEY``（说明） `` produces
-
-    WARNING: Inline literal start-string without end-string. [docutils]
-
-which fails the build because both Read the Docs projects set
-``fail_on_warning: true``. When a later end-string candidate in the same
-paragraph satisfies the suffix rule, docutils closes the literal there and
-silently swallows the intervening prose into the code span.
-
-This script reports both, plus start-strings that CJK text renders inert
-(``通常**并不是**`` renders as literal asterisks). The fix in every case is an
-escaped space — ``\\ `` — between the markup and the adjacent character.
-
-Usage::
-
-    python3 .agents/skills/docs/check_rst_markup.py            # all docs
-    python3 .agents/skills/docs/check_rst_markup.py FILE...    # subset
-    python3 .agents/skills/docs/check_rst_markup.py --errors-only
-
-Exit code is 1 when any ERROR is reported, 0 otherwise (warnings pass).
-"""
+# 检查 RST 行内标记与中英文相邻字符是否符合 docutils 规则。
+"""检查 RST 行内标记是否符合解析规则。"""
 
 from __future__ import annotations
-
 import argparse
 import re
 import sys
@@ -55,37 +13,24 @@ import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
-DEFAULT_ROOTS = ("docs/source-en", "docs/source-zh")
+default_roots = ("docs/source-en", "docs/source-zh")
 
-LITERAL_DIRECTIVES = frozenset(
-    {
-        "code",
-        "code-block",
-        "highlight",
-        "literalinclude",
-        "math",
-        "parsed-literal",
-        "raw",
-        "sourcecode",
-    }
-)
+literal_directives = frozenset({"code", "code-block", "highlight", "literalinclude", "math", "parsed-literal", "raw", "sourcecode"})
 
 
-def _character_classes() -> tuple[re.Pattern[str], re.Pattern[str]]:
-    """Build the character classes docutils uses around inline markup."""
+def character_classes() -> tuple[re.Pattern[str], re.Pattern[str]]:
+    """构造 docutils 行内标记使用的字符分类。"""
     try:
         from docutils.utils import punctuation_chars as pc
     except ImportError:  # pragma: no cover
         sys.exit("error: this check needs docutils; run 'pip install docutils'")
 
     prefix = re.compile("[\\s%s%s]" % (pc.openers, pc.delimiters))
-    suffix = re.compile(
-        "[\\s\x00%s%s%s]" % (pc.closing_delimiters, pc.delimiters, pc.closers)
-    )
+    suffix = re.compile("[\\s\x00%s%s%s]" % (pc.closing_delimiters, pc.delimiters, pc.closers))
     return prefix, suffix
 
 
-START_PREFIX_RE, END_SUFFIX_RE = _character_classes()
+START_PREFIX_RE, END_SUFFIX_RE = character_classes()
 
 
 @dataclass
@@ -102,7 +47,7 @@ class Finding:
 
 @dataclass
 class Block:
-    """A paragraph of prose, flattened to one string with a line map."""
+    """保存展平段落及其原始行号映射。"""
 
     text: str
     starts: list[int]
@@ -122,7 +67,7 @@ def _indent(line: str) -> int:
 
 
 def prose_blocks(source: str) -> list[Block]:
-    """Split a document into paragraphs, dropping verbatim blocks."""
+    """拆分文档段落并跳过原样文本块。"""
     lines = source.splitlines()
     blocks: list[Block] = []
     buffer: list[tuple[int, str]] = []
@@ -161,7 +106,7 @@ def prose_blocks(source: str) -> list[Block]:
             flush()
             name = stripped[2:].strip().split("::", 1)[0].strip()
             is_comment = "::" not in stripped[2:]
-            if is_comment or name in LITERAL_DIRECTIVES:
+            if is_comment or name in literal_directives:
                 skip_above = _indent(line)
             continue
 
@@ -196,7 +141,7 @@ def _occurrences(text: str, marker: str) -> list[int]:
     return found
 
 
-def _valid_start(text: str, index: int, marker: str) -> bool:
+def valid_start(text: str, index: int, marker: str) -> bool:
     after = index + len(marker)
     if after >= len(text) or text[after].isspace():
         return False
@@ -205,7 +150,7 @@ def _valid_start(text: str, index: int, marker: str) -> bool:
     return START_PREFIX_RE.match(text[index - 1]) is not None
 
 
-def _valid_end(text: str, index: int, marker: str) -> bool:
+def valid_end(text: str, index: int, marker: str) -> bool:
     if index == 0 or text[index - 1].isspace():
         return False
     after = index + len(marker)
@@ -219,42 +164,39 @@ def _describe(char: str) -> str:
     return f"{char!r} (U+{ord(char):04X} {name})"
 
 
-MARKERS = {"``": "Inline literal", "**": "Strong emphasis"}
+markers = {"``": "Inline literal", "**": "Strong emphasis"}
 
 
-def _markers_in(text: str) -> list[tuple[int, str]]:
-    """All unescaped marker occurrences, in document order."""
+def markers_in(text: str) -> list[tuple[int, str]]:
+    """按顺序列出未转义的标记。"""
     found: list[tuple[int, str]] = []
-    for marker in MARKERS:
+    for marker in markers:
         for index in _occurrences(text, marker):
-            if marker == "**" and (
-                text[index : index + 3] == "***"
-                or (index > 0 and text[index - 1] == "*")
-            ):
+            if marker == "**" and (text[index : index + 3] == "***" or (index > 0 and text[index - 1] == "*")):
                 continue
             found.append((index, marker))
     return sorted(found)
 
 
 def label(marker: str) -> str:
-    return MARKERS[marker]
+    return markers[marker]
 
 
 def check_block(path: Path, block: Block) -> list[Finding]:
-    """Emulate the docutils inline scan over one paragraph."""
+    """模拟 docutils 对单个段落的行内扫描。"""
     text = block.text
     findings: list[Finding] = []
-    occurrences = _markers_in(text)
+    occurrences = markers_in(text)
     cursor = 0
 
     for order, (index, marker) in enumerate(occurrences):
         if index < cursor:
             continue
-        later = [p for p, m in occurrences[order + 1 :] if m == marker]
+        later = [candidate for candidate, m in occurrences[order + 1 :] if m == marker]
 
-        if not _valid_start(text, index, marker):
+        if not valid_start(text, index, marker):
             after = index + len(marker)
-            partner = next((p for p in later if not text[p - 1].isspace()), None)
+            partner = next((candidate for candidate in later if not text[candidate - 1].isspace()), None)
             if (
                 partner is not None
                 and index > 0
@@ -278,16 +220,14 @@ def check_block(path: Path, block: Block) -> list[Finding]:
                 cursor = partner + len(marker)
             continue
 
-        candidates = [p for p in later if not text[p - 1].isspace()]
+        candidates = [candidate for candidate in later if not text[candidate - 1].isspace()]
         if not candidates:
             continue
-        valid = [p for p in candidates if _valid_end(text, p, marker)]
+        valid = [candidate for candidate in candidates if valid_end(text, candidate, marker)]
 
         if not valid:
             offender = candidates[0] + len(marker)
-            suffix = (
-                _describe(text[offender]) if offender < len(text) else "end of block"
-            )
+            suffix = _describe(text[offender]) if offender < len(text) else "end of block"
             findings.append(
                 Finding(
                     path,
@@ -344,24 +284,15 @@ def collect(targets: list[str]) -> list[Path]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument(
-        "targets",
-        nargs="*",
-        default=list(DEFAULT_ROOTS),
-        help="RST files or directories (default: docs/source-en docs/source-zh)",
-    )
-    parser.add_argument(
-        "--errors-only",
-        action="store_true",
-        help="report only build-breaking findings, not silent mis-renders",
-    )
-    args = parser.parse_args(argv)
+    argument_parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    argument_parser.add_argument("targets", nargs="*", default=list(default_roots), help="RST files or directories (default: docs/source-en docs/source-zh)")
+    argument_parser.add_argument("--errors-only", action="store_true", help="report only build-breaking findings, not silent mis-renders")
+    command_line_options = argument_parser.parse_args(argv)
 
     findings: list[Finding] = []
-    for path in collect(args.targets or list(DEFAULT_ROOTS)):
+    for path in collect(command_line_options.targets or list(default_roots)):
         findings += check_file(path)
-    if args.errors_only:
+    if command_line_options.errors_only:
         findings = [f for f in findings if f.level == "ERROR"]
 
     for finding in findings:
@@ -370,11 +301,7 @@ def main(argv: list[str] | None = None) -> int:
     errors = sum(1 for f in findings if f.level == "ERROR")
     warnings = len(findings) - errors
     if findings:
-        print(
-            f"\n{errors} error(s) that fail the Sphinx build, "
-            f"{warnings} warning(s) that silently mis-render.",
-            file=sys.stderr,
-        )
+        print(f"\n{errors} error(s) that fail the Sphinx build, {warnings} warning(s) that silently mis-render.", file=sys.stderr)
     else:
         print("No inline-markup problems found.")
     return 1 if errors else 0

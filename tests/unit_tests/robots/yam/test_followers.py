@@ -1,17 +1,17 @@
 # Copyright 2026 The RPent Authors.
-# Licensed under the Apache License, Version 2.0.
+# SPDX-License-Identifier: Apache-2.0
+
+"""验证从臂连接与设备控制。"""
 
 import logging
 from types import SimpleNamespace
-
 import numpy as np
 import pytest
-
-from robots.yam.followers import YamFollowerPair, YamMoveCancelled
+from environments.real_world.yam.robot_connection_and_control.connect_follower_arms import YamFollowerPair, YamMoveCancelled
 
 
 class Arm:
-    """An RLinf YAM arm part that tracks every target at once."""
+    """模拟立即跟踪目标的 RLinf YAM 机械臂。"""
 
     def __init__(self):
         self.qpos = np.array([0.0, 0.1, 0.2, 0.0, 0.0, 0.0, 1.0])
@@ -29,11 +29,7 @@ class Arm:
             raise self.release_error
 
     def get_state(self):
-        return SimpleNamespace(
-            arm_joint_position=self.qpos[:6].copy(),
-            gripper_position=self.qpos[6:].copy(),
-            timestamp=1.0,
-        )
+        return SimpleNamespace(arm_joint_position=self.qpos[:6].copy(), gripper_position=self.qpos[6:].copy(), timestamp=1.0)
 
     def joint_limits(self):
         return np.tile([-3.0, 3.0], (6, 1))
@@ -57,12 +53,7 @@ def arms():
 
 @pytest.fixture
 def pair(arms):
-    value = YamFollowerPair(
-        *arms,
-        joint_lower=np.full((2, 6), -2.0),
-        joint_upper=np.full((2, 6), 2.0),
-        step_frequency=1000.0,
-    )
+    value = YamFollowerPair(*arms, joint_lower=np.full((2, 6), -2.0), joint_upper=np.full((2, 6), 2.0), step_frequency=1000.0)
     value.connect_followers()
     return value
 
@@ -83,14 +74,7 @@ def test_cancelled_move_holds_and_stays_connected(pair, arms):
     sends = []
 
     with pytest.raises(YamMoveCancelled):
-        pair.move_to_qpos(
-            target,
-            duration_s=0.05,
-            max_joint_delta=0.02,
-            tolerance=0.01,
-            timeout_s=5.0,
-            cancelled=lambda: sends.append(None) or len(sends) > 3,
-        )
+        pair.move_to_qpos(target, duration_s=0.05, max_joint_delta=0.02, tolerance=0.01, timeout_s=5.0, cancelled=lambda: sends.append(None) or len(sends) > 3)
 
     assert all(arm.connected and arm.holds == 1 for arm in arms)
     assert len(arms[0].sent) == 3 * 2
@@ -113,12 +97,7 @@ def test_failed_connect_keeps_release_state_unknown(arms, monkeypatch, failed_si
         raise RuntimeError("CAN cleanup failed during startup")
 
     monkeypatch.setattr(arms[failed_side], "connect", fail_connect)
-    pair = YamFollowerPair(
-        *arms,
-        joint_lower=np.full((2, 6), -2.0),
-        joint_upper=np.full((2, 6), 2.0),
-        step_frequency=1000.0,
-    )
+    pair = YamFollowerPair(*arms, joint_lower=np.full((2, 6), -2.0), joint_upper=np.full((2, 6), 2.0), step_frequency=1000.0)
 
     with pytest.raises(RuntimeError, match="CAN cleanup failed during startup"):
         pair.connect_followers()
@@ -132,17 +111,13 @@ def test_failed_connect_keeps_release_state_unknown(arms, monkeypatch, failed_si
 
 
 @pytest.mark.parametrize("failed_side", ["left", "right"])
-def test_sdk_startup_cleanup_failure_keeps_release_state_unknown(
-    monkeypatch, tmp_path, failed_side
-):
+def test_sdk_startup_cleanup_failure_keeps_release_state_unknown(monkeypatch, tmp_path, failed_side):
     rlinf_logging = pytest.importorskip("rlinf.utils.logging")
-    monkeypatch.setattr(
-        rlinf_logging, "get_logger", lambda *args, **kwargs: logging.getLogger(__name__)
-    )
+    monkeypatch.setattr(rlinf_logging, "get_logger", lambda *args, **kwargs: logging.getLogger(__name__))
     yam = pytest.importorskip("rlinf.robotics.parts.arms.yam")
-    claims = pytest.importorskip("rlinf.robotics.parts.claims")
+    hardware_claims = pytest.importorskip("rlinf.robotics.parts.claims")
     sdk = pytest.importorskip("i2rt.robots.get_robot")
-    monkeypatch.setattr(claims, "_CLAIM_DIR", str(tmp_path / "claims"))
+    monkeypatch.setattr(hardware_claims, "_CLAIM_DIR", str(tmp_path / "claims"))
 
     class SDKDevice:
         def __init__(self, fails):
@@ -162,16 +137,9 @@ def test_sdk_startup_cleanup_failure_keeps_release_state_unknown(
             self.closed = True
 
     devices = {side: SDKDevice(side == failed_side) for side in ("left", "right")}
-    monkeypatch.setattr(
-        sdk, "get_yam_robot", lambda **settings: devices[settings["channel"]]
-    )
+    monkeypatch.setattr(sdk, "get_yam_robot", lambda **settings: devices[settings["channel"]])
     arms = [yam.YamArm(channel=side) for side in ("left", "right")]
-    pair = YamFollowerPair(
-        *arms,
-        joint_lower=np.full((2, 6), -2.0),
-        joint_upper=np.full((2, 6), 2.0),
-        step_frequency=1000.0,
-    )
+    pair = YamFollowerPair(*arms, joint_lower=np.full((2, 6), -2.0), joint_upper=np.full((2, 6), 2.0), step_frequency=1000.0)
 
     with pytest.raises(RuntimeError, match="SDK cleanup failed"):
         pair.connect_followers()
@@ -185,12 +153,7 @@ def test_sdk_startup_cleanup_failure_keeps_release_state_unknown(
 
 
 def test_limits_wider_than_the_sdk_close_what_opened(arms):
-    pair = YamFollowerPair(
-        *arms,
-        joint_lower=np.full((2, 6), -4.0),
-        joint_upper=np.full((2, 6), 2.0),
-        step_frequency=1000.0,
-    )
+    pair = YamFollowerPair(*arms, joint_lower=np.full((2, 6), -4.0), joint_upper=np.full((2, 6), 2.0), step_frequency=1000.0)
 
     with pytest.raises(ValueError, match="within the i2rt limits"):
         pair.connect_followers()

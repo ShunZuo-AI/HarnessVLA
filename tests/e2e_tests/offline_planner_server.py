@@ -1,21 +1,11 @@
 # Copyright 2026 The RPent Authors.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     https://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
-"""Deterministic loopback OpenAI Chat server for embodied E2E tests."""
+"""提供本地脚本式模型 API，用确定的工具调用顺序验证真实执行链。
+
+Deterministic loopback OpenAI Chat server for embodied E2E tests."""
 
 from __future__ import annotations
-
 import hashlib
 import json
 import threading
@@ -24,19 +14,19 @@ from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
-OFFLINE_MODEL_NAME = "rpent-offline-e2e"
+OFFLINE_MODEL_NAME = "harnessvla-offline-e2e"
 
 
 @dataclass(frozen=True)
 class ScriptedToolCall:
-    """One tool call returned by the offline planner server."""
+    """表示离线规划服务返回的工具调用。"""
 
     name: str
     arguments: dict[str, Any]
 
 
 class OfflinePlannerServer:
-    """Serve a fixed sequence of OpenAI-compatible tool-call responses."""
+    """提供固定序列的 OpenAI 兼容工具响应。"""
 
     def __init__(self, script: tuple[ScriptedToolCall, ...]) -> None:
         self._script = script
@@ -59,11 +49,7 @@ class OfflinePlannerServer:
         self._httpd.daemon_threads = True
         host, port = self._httpd.server_address
         self.base_url = f"http://{host}:{port}/v1"
-        self._thread = threading.Thread(
-            target=self._httpd.serve_forever,
-            name="rpent-offline-planner",
-            daemon=True,
-        )
+        self._thread = threading.Thread(target=self._httpd.serve_forever, name="harnessvla-offline-planner", daemon=True)
 
     @property
     def request_count(self) -> int:
@@ -85,9 +71,7 @@ class OfflinePlannerServer:
         actual = self.request_count
         expected = len(self._script)
         if actual != expected:
-            raise RuntimeError(
-                f"offline planner received {actual} requests; expected {expected}"
-            )
+            raise RuntimeError(f"offline planner received {actual} requests; expected {expected}")
 
     def _handle_request(self, handler: BaseHTTPRequestHandler) -> None:
         if not handler.path.rstrip("/").endswith("/chat/completions"):
@@ -95,38 +79,30 @@ class OfflinePlannerServer:
             return
 
         try:
-            length = int(handler.headers.get("Content-Length", "0"))
-            request = json.loads(handler.rfile.read(length))
-            tool_names = {
-                tool.get("function", {}).get("name")
-                for tool in request.get("tools", [])
-                if tool.get("type") == "function"
-            }
+            content_length = int(handler.headers.get("Content-Length", "0"))
+            request = json.loads(handler.rfile.read(content_length))
+            tool_names = {tool.get("function", {}).get("name") for tool in request.get("tools", []) if tool.get("type") == "function"}
             with self._lock:
                 index = self._request_count
                 if index >= len(self._script):
                     raise RuntimeError("scripted planner call budget exhausted")
                 call = self._script[index]
                 if call.name not in tool_names:
-                    raise RuntimeError(
-                        f"tool {call.name!r} was not advertised by RPent"
-                    )
+                    raise RuntimeError(f"tool {call.name!r} was not advertised by HarnessVLA")
                 self._request_count += 1
-                self.image_digests.append(
-                    [
-                        hashlib.sha256(part["image_url"]["url"].encode()).hexdigest()
-                        for message in request.get("messages", [])
-                        if isinstance(message.get("content"), list)
-                        for part in message["content"]
-                        if part.get("type") == "image_url"
-                    ]
-                )
-        except Exception as exc:  # noqa: BLE001 - returned as a local API error
-            self._send_json(handler, 400, {"error": {"message": str(exc)}})
+                self.image_digests.append([
+                    hashlib.sha256(part["image_url"]["url"].encode()).hexdigest()
+                    for message in request.get("messages", [])
+                    if isinstance(message.get("content"), list)
+                    for part in message["content"]
+                    if part.get("type") == "image_url"
+                ])
+        except Exception as exception:  # noqa: BLE001 - returned as a local API error
+            self._send_json(handler, 400, {"error": {"message": str(exception)}})
             return
 
         response = {
-            "id": f"chatcmpl-rpent-e2e-{index + 1}",
+            "id": f"chatcmpl-harnessvla-e2e-{index + 1}",
             "object": "chat.completion",
             "created": int(time.time()),
             "model": request.get("model", OFFLINE_MODEL_NAME),
@@ -138,23 +114,16 @@ class OfflinePlannerServer:
                         "content": None,
                         "tool_calls": [
                             {
-                                "id": f"call_rpent_e2e_{index + 1}",
+                                "id": f"call_harnessvla_e2e_{index + 1}",
                                 "type": "function",
-                                "function": {
-                                    "name": call.name,
-                                    "arguments": json.dumps(call.arguments),
-                                },
+                                "function": {"name": call.name, "arguments": json.dumps(call.arguments)},
                             }
                         ],
                     },
                     "finish_reason": "tool_calls",
                 }
             ],
-            "usage": {
-                "prompt_tokens": 1,
-                "completion_tokens": 1,
-                "total_tokens": 2,
-            },
+            "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
         }
         if request.get("stream"):
             self._send_stream(handler, response)
@@ -163,35 +132,15 @@ class OfflinePlannerServer:
 
     @staticmethod
     def _send_stream(handler: BaseHTTPRequestHandler, response: dict[str, Any]) -> None:
-        metadata = {
-            "id": response["id"],
-            "object": "chat.completion.chunk",
-            "created": response["created"],
-            "model": response["model"],
-        }
+        metadata = {"id": response["id"], "object": "chat.completion.chunk", "created": response["created"], "model": response["model"]}
         message = response["choices"][0]["message"]
-        delta = {
-            **message,
-            "tool_calls": [
-                {"index": index, **call}
-                for index, call in enumerate(message["tool_calls"])
-            ],
-        }
+        delta = {**message, "tool_calls": [{"index": index, **call} for index, call in enumerate(message["tool_calls"])]}
         chunks = [
-            {
-                **metadata,
-                "choices": [{"index": 0, "delta": delta, "finish_reason": None}],
-            },
-            {
-                **metadata,
-                "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}],
-            },
+            {**metadata, "choices": [{"index": 0, "delta": delta, "finish_reason": None}]},
+            {**metadata, "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]},
             {**metadata, "choices": [], "usage": response["usage"]},
         ]
-        body = (
-            "".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks)
-            + "data: [DONE]\n\n"
-        ).encode("utf-8")
+        body = ("".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks) + "data: [DONE]\n\n").encode("utf-8")
         handler.send_response(200)
         handler.send_header("Content-Type", "text/event-stream")
         handler.send_header("Content-Length", str(len(body)))
@@ -200,9 +149,7 @@ class OfflinePlannerServer:
         handler.wfile.write(body)
 
     @staticmethod
-    def _send_json(
-        handler: BaseHTTPRequestHandler, status: int, payload: dict[str, Any]
-    ) -> None:
+    def _send_json(handler: BaseHTTPRequestHandler, status: int, payload: dict[str, Any]) -> None:
         body = json.dumps(payload).encode("utf-8")
         handler.send_response(status)
         handler.send_header("Content-Type", "application/json")

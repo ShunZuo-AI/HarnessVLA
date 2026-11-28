@@ -1,34 +1,23 @@
 # Copyright 2026 The RPent Authors.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     https://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
-"""Shared logging isolation and loopback RPC fixtures."""
+"""为本目录的测试提供 isolate_run_logging、transport、make_server_and_client 等夹具。
+
+Shared logging isolation and loopback RPC fixtures."""
 
 import threading
 from contextlib import contextmanager
-
 import pytest
+from harnessvla.utils import run_logging as run_logging
+from harnessvla.utils.rpc.http_rpc import HttpRpcClient, HttpRpcServer
+from harnessvla.utils.rpc.socket_rpc import SocketRpcClient, SocketRpcServer
 
-from rpent.utils import logging as run_logging
-from rpent.utils.rpc.http_rpc import HttpRpcClient, HttpRpcServer
-from rpent.utils.rpc.socket_rpc import SocketRpcClient, SocketRpcServer
-
-TRANSPORTS = ["socket", "http"]
+transports = ["socket", "http"]
 
 
 @pytest.fixture(autouse=True)
 def isolate_run_logging(monkeypatch):
-    """Restore process-wide logging after planner, CLI, or robot tests."""
+    """测试结束后恢复进程日志配置。"""
     logger = run_logging.get_logger()
     handlers = list(logger.handlers)
     level, propagate = logger.level, logger.propagate
@@ -45,14 +34,14 @@ def isolate_run_logging(monkeypatch):
         logger.propagate = propagate
 
 
-@pytest.fixture(params=TRANSPORTS)
+@pytest.fixture(params=transports)
 def transport(request):
     return request.param
 
 
 @pytest.fixture
 def make_server_and_client():
-    """Serve a facade on a loopback transport and yield its client."""
+    """在本地回环传输上启动服务并提供客户端。"""
 
     @contextmanager
     def _ctx(facade, transport, *, enable_sessions=False):
@@ -65,14 +54,10 @@ def make_server_and_client():
         port = server.server_address[1]
         try:
             if transport == "socket":
-                client = SocketRpcClient(
-                    "127.0.0.1", port, enable_sessions=enable_sessions
-                )
+                socket_rpc_client = SocketRpcClient("127.0.0.1", port, enable_sessions=enable_sessions)
             else:
-                client = HttpRpcClient(
-                    f"http://127.0.0.1:{port}", enable_sessions=enable_sessions
-                )
-            yield client
+                socket_rpc_client = HttpRpcClient(f"http://127.0.0.1:{port}", enable_sessions=enable_sessions)
+            yield socket_rpc_client
         finally:
             server.shutdown()
             server.server_close()

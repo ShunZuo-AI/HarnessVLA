@@ -1,30 +1,20 @@
 # Copyright 2026 The RPent Authors.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     https://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
-"""Offline regression coverage for PR review fixes; never import hardware drivers."""
+"""验证双臂控制与操作员反馈的回归用例。
+
+Offline regression coverage for PR review fixes; never import hardware drivers."""
 
 import sys
 import types
 from types import SimpleNamespace
-
 import numpy as np
 import pytest
 from scipy.spatial.transform import Rotation
-
-from robots.dual_franka import perception, robot_spec
-from robots.dual_franka.runtime_config import CONTROL
-from robots.franka import runtime_config
+from environments.real_world.dual_franka import register_robot_environment as robot_spec
+from environments.real_world.dual_franka.robot_connection_and_control.load_robot_settings import CONTROL
+from environments.real_world.dual_franka.robot_observations import camera_pixels_to_robot_coordinates as perception
+from environments.real_world.franka.robot_connection_and_control import load_robot_settings as runtime_config
 
 
 @pytest.fixture
@@ -32,17 +22,14 @@ def worker_classes(monkeypatch):
     modules = {
         "rlinf.scheduler": {"Worker": object},
         "rlinf.envs.real.env": {"RealWorldEnv": object},
-        "rlinf.robotics.parts.cameras": {
-            "Camera": object,
-            "CameraInfo": object,
-        },
+        "rlinf.robotics.parts.cameras": {"Camera": object, "CameraInfo": object},
     }
     for name, attrs in modules.items():
         module = types.ModuleType(name)
         module.__dict__.update(attrs)
         monkeypatch.setitem(sys.modules, name, module)
-    from robots.dual_franka.env_server import _create_worker_class as dual
-    from robots.franka.env_server import _create_worker_class as single
+    from environments.real_world.dual_franka.robot_connection_and_control.robot_command_server import build_robot_worker_class as dual
+    from environments.real_world.franka.robot_connection_and_control.robot_command_server import build_robot_worker_class as single
 
     return single(), dual()
 
@@ -66,9 +53,7 @@ def test_last_rotation_step_recomputes_error(worker_classes, dual, delta):
     if dual:
         worker.per_arm_dim = 10
         worker._refresh_robot_state = lambda: None
-        readings = iter(
-            [pose.copy(), np.r_[pose[:3], Rotation.from_euler("x", 0.1).as_quat()]]
-        )
+        readings = iter([pose.copy(), np.r_[pose[:3], Rotation.from_euler("x", 0.1).as_quat()]])
         worker._arm_poses = lambda: (next(readings, pose.copy()), pose.copy())
         worker._pose_to_world = lambda arm, p: p.copy()
         worker._pose_from_world = lambda arm, p: p.copy()
@@ -114,7 +99,7 @@ def test_selected_perception_config(monkeypatch, tmp_path):
     path = tmp_path / "robot.yaml"
     path.write_text("perception:\n  base_frames:\n    marker: custom\n")
     monkeypatch.setattr(runtime_config, "_robot_config_path", path)
-    assert perception._load_perception_config()["base_frames"]["marker"] == "custom"
+    assert perception.load_perception_config()["base_frames"]["marker"] == "custom"
 
 
 def test_joint_reset_dispatches_both_arm_resets(worker_classes):
@@ -125,43 +110,22 @@ def test_joint_reset_dispatches_both_arm_resets(worker_classes):
         return SimpleNamespace(reset_joint=lambda qpos: waited.append((arm, qpos)))
 
     parts = {arm: {"arm": controller(arm)} for arm in ("left", "right")}
-    raw = SimpleNamespace(robot=_robot_with_parts(parts))
-    worker._raw_rlinf_env = lambda: raw
-    assert worker._reset_both_joints_no_gripper([[1], [2]]) == {
-        "left": None,
-        "right": None,
-    }
+    raw = SimpleNamespace(robot=robot_with_parts(parts))
+    worker._underlying_robot_environment = lambda: raw
+    assert worker._reset_both_joints_no_gripper([[1], [2]]) == {"left": None, "right": None}
     assert sorted(waited) == [("left", [1]), ("right", [2])]
 
 
-def _robot_with_parts(parts):
-    return SimpleNamespace(
-        child=lambda side: SimpleNamespace(child=parts[side].__getitem__)
-    )
+def robot_with_parts(parts):
+    return SimpleNamespace(child=lambda side: SimpleNamespace(child=parts[side].__getitem__))
 
 
 @pytest.mark.parametrize(
-    "outcome",
-    [
-        "reached",
-        "lagged",
-        "stalled",
-        "loop_drift",
-        "final_drift",
-        "corrected",
-        "position_failure",
-        "move_failure",
-        "orientation_failure",
-    ],
+    "outcome", ["reached", "lagged", "stalled", "loop_drift", "final_drift", "corrected", "position_failure", "move_failure", "orientation_failure"]
 )
 def test_rotation_reference_holds_position_and_checks_drift(worker_classes, outcome):
     worker = object.__new__(worker_classes[1])
-    worker.controller = {
-        **runtime_config.flatten_control(CONTROL),
-        "rotate_max_drift_m": 0.03,
-        "min_iterations": 4,
-        "iteration_multiplier": 1,
-    }
+    worker.controller = {**runtime_config.flatten_control(CONTROL), "rotate_max_drift_m": 0.03, "min_iterations": 4, "iteration_multiplier": 1}
     poses = np.array([[0.5, 0, 0.4, 0, 0, 0, 1.0]] * 2)
     worker._refresh_robot_state = lambda: None
     worker._arm_poses = lambda: tuple(p.copy() for p in poses)
@@ -170,12 +134,7 @@ def test_rotation_reference_holds_position_and_checks_drift(worker_classes, outc
     worker.per_arm_dim = 10
     commands = []
     corrections = []
-    needs_correction = outcome in {
-        "corrected",
-        "position_failure",
-        "move_failure",
-        "orientation_failure",
-    }
+    needs_correction = outcome in {"corrected", "position_failure", "move_failure", "orientation_failure"}
 
     def move_delta(arm, delta):
         assert arm == "left"
@@ -193,21 +152,13 @@ def test_rotation_reference_holds_position_and_checks_drift(worker_classes, outc
         assert auto_reset is False
         arms = action.reshape(2, 10)
         np.testing.assert_allclose(arms[0, :3], [0.5, 0, 0.4])
-        np.testing.assert_allclose(
-            arms[1, :9], np.r_[poses[1, :3], worker._arm_rot6d(poses[1])]
-        )
+        np.testing.assert_allclose(arms[1, :9], np.r_[poses[1, :3], worker._arm_rot6d(poses[1])])
         np.testing.assert_array_equal(arms[:, 9], 0)
         commands.append(float(np.arctan2(arms[0, 8], arms[0, 7])))
-        if (
-            needs_correction
-            or outcome == "reached"
-            or (outcome == "lagged" and len(commands) == 4)
-        ):
+        if needs_correction or outcome == "reached" or (outcome == "lagged" and len(commands) == 4):
             poses[0, 3:] = Rotation.from_euler("x", 0.33).as_quat()
-        drift = (outcome == "loop_drift" and len(commands) == 1) or (
-            outcome == "final_drift" and len(commands) == 4
-        )
-        poses[0, 1] = 0.04 if drift else (0.02 if needs_correction else 0)
+        position_drift = (outcome == "loop_drift" and len(commands) == 1) or (outcome == "final_drift" and len(commands) == 4)
+        poses[0, 1] = 0.04 if position_drift else (0.02 if needs_correction else 0)
 
     worker.env = SimpleNamespace(step=step)
     if outcome.endswith("drift"):
@@ -219,9 +170,7 @@ def test_rotation_reference_holds_position_and_checks_drift(worker_classes, outc
         assert result["steps_used"] == 4 + 2 * needs_correction
         np.testing.assert_allclose(result["final_tcp_pose"], poses[0])
         np.testing.assert_allclose(result["start_tcp_pose"], [0.5, 0, 0.4, 0, 0, 0, 1])
-        assert result["final_error_rad"] == pytest.approx(
-            0.33 if outcome in {"stalled", "orientation_failure"} else 0, abs=1e-6
-        )
+        assert result["final_error_rad"] == pytest.approx(0.33 if outcome in {"stalled", "orientation_failure"} else 0, abs=1e-6)
     assert len(corrections) == int(needs_correction)
     expected = [0.1] if outcome == "loop_drift" else [0.1, 0.2, 0.3, 0.33]
     assert commands == pytest.approx(expected, abs=1e-6)
@@ -230,36 +179,20 @@ def test_rotation_reference_holds_position_and_checks_drift(worker_classes, outc
 def test_missing_hand_state_is_not_silently_defaulted(worker_classes):
     worker = worker_classes[1].__new__(worker_classes[1])
     raw = SimpleNamespace(
-        config=SimpleNamespace(is_dummy=False),
-        robot=_robot_with_parts(
-            {arm: {"end_effector": SimpleNamespace()} for arm in ("left", "right")}
-        ),
+        config=SimpleNamespace(is_dummy=False), robot=robot_with_parts({arm: {"end_effector": SimpleNamespace()} for arm in ("left", "right")})
     )
-    worker._raw_rlinf_env = lambda: raw
+    worker._underlying_robot_environment = lambda: raw
     with pytest.raises(AttributeError, match="is_open"):
         worker._gripper_states()
 
 
 @pytest.mark.parametrize("task_id", [None, 2])
-def test_runtime_starts_vla_for_dashboard_and_exploration(
-    monkeypatch, tmp_path, task_id
-):
+def test_runtime_starts_vla_for_dashboard_and_exploration(monkeypatch, tmp_path, task_id):
     started = []
-    monkeypatch.setattr(
-        robot_spec,
-        "try_spawn_server",
-        lambda owned, events, name, fn: started.append(name) or (None, object()),
-    )
+    monkeypatch.setattr(robot_spec, "try_spawn_server", lambda owned, events, name, fn: started.append(name) or (None, object()))
     monkeypatch.setattr(robot_spec, "try_wait_server", lambda *args, **kwargs: {})
-    args = SimpleNamespace(
-        task_id=task_id,
-        am_endpoint=None,
-        sam3_endpoint=None,
-        _flash_options=None,
-    )
-    robot_spec._init_runtime(
-        args, tmp_path, SimpleNamespace(emit=lambda event: None), {"vla"}
-    )
+    args = SimpleNamespace(task_id=task_id, am_endpoint=None, sam3_endpoint=None, _flash_options=None)
+    robot_spec.initialize_robot_runtime(args, tmp_path, SimpleNamespace(emit=lambda event: None), {"vla"})
     assert started == ["vla"]
 
 
@@ -274,7 +207,7 @@ def test_observation_refreshes_without_reset(worker_classes):
         return {"states": np.array([generation[0]])}
 
     worker._refresh_robot_state = lambda: events.append("state")
-    worker._raw_rlinf_env = lambda: SimpleNamespace(_get_observation=read)
+    worker._underlying_robot_environment = lambda: SimpleNamespace(_get_observation=read)
     worker.env = SimpleNamespace(_wrap_obs=lambda obs: obs)
     worker._observation_payload = lambda obs: obs
     first = worker.get_observation()

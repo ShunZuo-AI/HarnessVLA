@@ -1,29 +1,18 @@
 # Copyright 2026 The RPent Authors.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     https://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
-"""EFE client checks must reject commands before the service executes them."""
+"""验证环境客户端发出的 RPC 请求及返回值。
+
+EFE client checks must reject commands before the service executes them."""
 
 import copy
 import sys
 import threading
 import time
 from types import SimpleNamespace
-
 import numpy as np
 import pytest
-
-from robots.efe.env_client import EfeEnvClient
+from environments.simulation.efe.robot_connection_and_control.robot_command_client import EfeEnvClient
 
 _LAYOUT = ["waist", "shoulder", "elbow", "forearm_roll", "wrist_angle"]
 _LIMITS = {name: [-3.0, 3.0] for name in _LAYOUT} | {"gripper": [0.002, 0.037]}
@@ -36,11 +25,7 @@ _SPEC = {
     "cameras": {"table_cam_front": {}, "wrist_cam": {}},
     "default_cameras": ["table_cam_front", "wrist_cam"],
     "action_types": {
-        "joint_position": {
-            "dim": 6,
-            "layout": [*_LAYOUT, "gripper"],
-            "limits": _LIMITS,
-        },
+        "joint_position": {"dim": 6, "layout": [*_LAYOUT, "gripper"], "limits": _LIMITS},
         "done": {"dim": 0, "layout": []},
         "not_yet": ["ee_pose", "joint_delta"],
     },
@@ -48,7 +33,7 @@ _SPEC = {
 
 
 def _actions(rows: int) -> np.ndarray:
-    """Return a valid chunk: zero joints and an open gripper."""
+    """返回关节归零且夹爪张开的有效动作块。"""
     actions = np.zeros((rows, 6))
     actions[:, 5] = 0.02
     return actions
@@ -59,7 +44,7 @@ def _result(**meta):
 
 
 class FakeRobot:
-    """Record calls so a rejected command can prove the service saw nothing."""
+    """记录调用，验证被拒绝命令未发送给服务。"""
 
     def __init__(self, spec=None):
         self.spec_data = dict(spec or _SPEC)
@@ -68,9 +53,7 @@ class FakeRobot:
         self.observe_calls = []
         self.post_calls = []
         self.post_timeouts = []
-        self.post_result = SimpleNamespace(
-            meta={"episode": 2, "resets_left": 4, "done": False}
-        )
+        self.post_result = SimpleNamespace(meta={"episode": 2, "resets_left": 4, "done": False})
         self.status_calls = 0
         self.submit_result = _result()
         self.observe_result = _result(done=False)
@@ -109,18 +92,14 @@ def client(robot):
 
 def test_observe_requests_current_frames_only(client, robot):
     client.observe(cameras=["wrist_cam"], depth=True)
-    assert robot.observe_calls == [
-        {"cameras": ["wrist_cam"], "seconds": 0, "depth": True, "video": "frames"}
-    ]
+    assert robot.observe_calls == [{"cameras": ["wrist_cam"], "seconds": 0, "depth": True, "video": "frames"}]
     assert client.observe_calls == 1
 
 
 def test_observe_can_skip_frame_rendering(client, robot):
     client.observe(cameras=[], video="none")
 
-    assert robot.observe_calls == [
-        {"cameras": [], "seconds": 0, "depth": None, "video": "none"}
-    ]
+    assert robot.observe_calls == [{"cameras": [], "seconds": 0, "depth": None, "video": "none"}]
 
 
 def test_observe_rejects_unknown_camera(client, robot):
@@ -142,11 +121,7 @@ def test_submit_forwards_a_valid_chunk(client, robot):
 
 
 @pytest.mark.parametrize(
-    ("action_type", "actions", "match"),
-    [
-        ("ee_delta", _actions(1), "Unknown action type"),
-        ("joint_position", np.zeros((1, 5)), "needs shape"),
-    ],
+    ("action_type", "actions", "match"), [("ee_delta", _actions(1), "Unknown action type"), ("joint_position", np.zeros((1, 5)), "needs shape")]
 )
 def test_submit_rejects_bad_shapes(client, robot, action_type, actions, match):
     with pytest.raises(ValueError, match=match):
@@ -179,13 +154,7 @@ def test_submit_rejects_values_outside_the_spec_limits(client, robot):
 
 
 @pytest.mark.parametrize(
-    ("dt", "rows", "match"),
-    [
-        (0.003, 2, "whole multiple"),
-        (0.6, 2, "at most"),
-        (-0.002, 2, "positive"),
-        (float("inf"), 2, "positive finite"),
-    ],
+    ("dt", "rows", "match"), [(0.003, 2, "whole multiple"), (0.6, 2, "at most"), (-0.002, 2, "positive"), (float("inf"), 2, "positive finite")]
 )
 def test_submit_rejects_bad_timing(client, robot, dt, rows, match):
     with pytest.raises(ValueError, match=match):
@@ -231,43 +200,31 @@ def test_status_reports_the_episode_end(client, robot):
 
 def test_status_reconciles_a_direct_reset(robot):
     spec = {**_SPEC, "budget": {"reset": 5}}
-    client = EfeEnvClient(robot=FakeRobot(spec))
-    client._record_state({"done": True, "reason": "failed", "step": 8})
-    client._robot.status_result = {
-        "episode": 2,
-        "resets_left": 4,
-        "control_steps_total": 11,
-        "done": False,
-        "reason": None,
-        "step": 3,
-    }
+    efe_env_client = EfeEnvClient(robot=FakeRobot(spec))
+    efe_env_client._record_state({"done": True, "reason": "failed", "step": 8})
+    efe_env_client._robot.status_result = {"episode": 2, "resets_left": 4, "control_steps_total": 11, "done": False, "reason": None, "step": 3}
 
-    status = client.status()
+    status = efe_env_client.status()
 
     assert status["episode"] == 2
-    assert client.done is False
-    assert client.done_reason is None
-    assert client.reset_calls == 1
-    assert client.resets_left == 4
-    assert client.control_steps == 11
-    assert client.last_meta == status
+    assert efe_env_client.done is False
+    assert efe_env_client.done_reason is None
+    assert efe_env_client.reset_calls == 1
+    assert efe_env_client.resets_left == 4
+    assert efe_env_client.control_steps == 11
+    assert efe_env_client.last_meta == status
 
 
 def test_status_records_a_direct_agent_finish(robot):
     spec = {**_SPEC, "success_signal": "hidden", "budget": {"reset": 5}}
-    client = EfeEnvClient(robot=FakeRobot(spec))
-    client._robot.status_result = {
-        "episode": 1,
-        "resets_left": 5,
-        "done": True,
-        "reason": "finished",
-    }
+    efe_env_client = EfeEnvClient(robot=FakeRobot(spec))
+    efe_env_client._robot.status_result = {"episode": 1, "resets_left": 5, "done": True, "reason": "finished"}
 
-    client.status()
+    efe_env_client.status()
 
-    assert client.done is True
-    assert client.done_reason == "finished"
-    assert client.reset_calls == 0
+    assert efe_env_client.done is True
+    assert efe_env_client.done_reason == "finished"
+    assert efe_env_client.reset_calls == 0
 
 
 def test_service_call_does_not_block_past_the_trial_deadline():
@@ -282,11 +239,11 @@ def test_service_call_does_not_block_past_the_trial_deadline():
             return self.status_result
 
     robot = SlowRobot()
-    client = EfeEnvClient(robot=robot)
-    client.set_deadline(time.monotonic() + 0.05)
+    efe_env_client = EfeEnvClient(robot=robot)
+    efe_env_client.set_deadline(time.monotonic() + 0.05)
     try:
         with pytest.raises(TimeoutError, match="exceeded the remaining trial budget"):
-            client.status()
+            efe_env_client.status()
         assert started.is_set()
     finally:
         release.set()
@@ -295,9 +252,9 @@ def test_service_call_does_not_block_past_the_trial_deadline():
 def test_constructor_applies_the_trial_deadline(robot):
     deadline = time.monotonic() + 2.0
 
-    client = EfeEnvClient(robot=robot, deadline=deadline)
+    efe_env_client = EfeEnvClient(robot=robot, deadline=deadline)
 
-    assert 0 < client.remaining_s <= 2.0
+    assert 0 < efe_env_client.remaining_s <= 2.0
 
 
 def test_expired_constructor_deadline_is_rejected(robot):
@@ -333,7 +290,7 @@ def test_a_spec_without_action_types_is_rejected():
 
 
 def test_an_unbounded_joint_limit_skips_the_check(client, robot):
-    """A continuous joint declares ``[null, null]`` instead of omitting the key."""
+    """连续关节通过空边界表示无界范围。"""
     spec = copy.deepcopy(_SPEC)
     spec["action_types"]["joint_position"]["limits"]["wrist_angle"] = [None, None]
     client = EfeEnvClient(robot=FakeRobot(spec))
@@ -361,7 +318,7 @@ def test_a_one_sided_joint_limit_still_checks_the_declared_bound(client, robot):
 
 
 def test_success_hidden_matches_the_service_spelling():
-    """``/spec`` returns a sentence, so the flag is a prefix rather than a value."""
+    """服务能力标记可能是句子前缀。"""
     spec = {**_SPEC, "success_signal": "hidden: the service never tells you..."}
 
     assert EfeEnvClient(robot=FakeRobot(spec)).success_hidden is True
@@ -384,44 +341,44 @@ def test_an_unsupported_protocol_is_rejected_before_any_call():
 
 def test_reset_revalidates_cameras(robot):
     spec = {**_SPEC, "budget": {"reset": 5}}
-    client = EfeEnvClient(robot=FakeRobot(spec))
-    robot = client._robot
+    efe_env_client = EfeEnvClient(robot=FakeRobot(spec))
+    robot = efe_env_client._robot
 
     with pytest.raises(ValueError, match="Unknown cameras"):
-        client.reset(cameras=["ceiling_cam"])
+        efe_env_client.reset(cameras=["ceiling_cam"])
 
     assert robot.post_calls == []
 
 
 def test_reset_is_allowed_after_an_attempt_that_ended_early(robot):
-    """The budget is for abandoning a failed attempt, not only a live one."""
+    """重置额度也适用于已经失败的尝试。"""
     spec = {**_SPEC, "budget": {"reset": 5}}
-    client = EfeEnvClient(robot=FakeRobot(spec))
-    robot = client._robot
-    client._record_state({"done": True, "reason": "failed"})
+    efe_env_client = EfeEnvClient(robot=FakeRobot(spec))
+    robot = efe_env_client._robot
+    efe_env_client._record_state({"done": True, "reason": "failed"})
 
-    client.reset()
+    efe_env_client.reset()
 
     assert robot.post_calls[0][0] == "/reset"
-    assert client.done is False
+    assert efe_env_client.done is False
 
 
 def test_reset_is_refused_after_the_trial_succeeded(robot):
     spec = {**_SPEC, "budget": {"reset": 5}}
-    client = EfeEnvClient(robot=FakeRobot(spec))
-    client._record_state({"done": True, "reason": "success"})
+    efe_env_client = EfeEnvClient(robot=FakeRobot(spec))
+    efe_env_client._record_state({"done": True, "reason": "success"})
 
     with pytest.raises(RuntimeError, match="Cannot reset"):
-        client.reset()
+        efe_env_client.reset()
 
 
 def test_reset_is_refused_after_the_agent_finished_the_episode(robot):
     spec = {**_SPEC, "budget": {"reset": 5}, "success_signal": "hidden"}
-    client = EfeEnvClient(robot=FakeRobot(spec))
-    client._record_state({"done": True, "reason": "finished"})
+    efe_env_client = EfeEnvClient(robot=FakeRobot(spec))
+    efe_env_client._record_state({"done": True, "reason": "finished"})
 
     with pytest.raises(RuntimeError, match="Cannot reset"):
-        client.reset()
+        efe_env_client.reset()
 
 
 def test_reset_needs_a_declared_budget(client):
@@ -431,26 +388,24 @@ def test_reset_needs_a_declared_budget(client):
 
 def test_reset_starts_a_new_episode(robot):
     spec = {**_SPEC, "budget": {"reset": 5}}
-    client = EfeEnvClient(robot=FakeRobot(spec))
-    robot = client._robot
+    efe_env_client = EfeEnvClient(robot=FakeRobot(spec))
+    robot = efe_env_client._robot
 
-    meta = client.reset(cameras=["wrist_cam"])
+    metadata = efe_env_client.reset(cameras=["wrist_cam"])
 
-    assert robot.post_calls == [
-        ("/reset", {"video": "none", "cameras": ["wrist_cam"]}, [])
-    ]
-    assert meta["resets_left"] == 4
-    assert client.reset_calls == 1
-    assert client.done is False
+    assert robot.post_calls == [("/reset", {"video": "none", "cameras": ["wrist_cam"]}, [])]
+    assert metadata["resets_left"] == 4
+    assert efe_env_client.reset_calls == 1
+    assert efe_env_client.done is False
 
 
 def test_reset_http_timeout_is_limited_by_the_trial_deadline(robot):
     spec = {**_SPEC, "budget": {"reset": 5}}
-    client = EfeEnvClient(robot=FakeRobot(spec))
-    robot = client._robot
-    client.set_deadline(time.monotonic() + 2.0)
+    efe_env_client = EfeEnvClient(robot=FakeRobot(spec))
+    robot = efe_env_client._robot
+    efe_env_client.set_deadline(time.monotonic() + 2.0)
 
-    client.reset()
+    efe_env_client.reset()
 
     assert 0 < robot.post_timeouts[0] <= 2.0
 
@@ -462,10 +417,10 @@ def test_wrapped_rcb_post_accepts_keyword_timeout(robot):
             return super().submit(action_type, actions, **kwargs)
 
     robot = PostingRobot()
-    client = EfeEnvClient(robot=robot)
-    client.set_deadline(time.monotonic() + 2.0)
+    efe_env_client = EfeEnvClient(robot=robot)
+    efe_env_client.set_deadline(time.monotonic() + 2.0)
 
-    client.submit("joint_position", _actions(1))
+    efe_env_client.submit("joint_position", _actions(1))
 
     assert 0 < robot.post_timeouts[0] <= 2.0
 
@@ -478,22 +433,22 @@ def test_finish_needs_agent_ended_episodes(client):
 def test_finish_ends_a_hidden_success_episode(monkeypatch):
     spec = {**_SPEC, "success_signal": "hidden"}
     robot = FakeRobot(spec)
-    client = EfeEnvClient(robot=robot)
+    efe_env_client = EfeEnvClient(robot=robot)
     calls = []
 
     def fake_post(url, payload, timeout_s=60):
         calls.append((url, payload))
         return {"ok": True, "done": True, "reason": "finished"}
 
-    monkeypatch.setattr(client, "_post_json", fake_post)
+    monkeypatch.setattr(efe_env_client, "_post_json", fake_post)
 
-    status = client.finish()
+    status = efe_env_client.finish()
 
     assert calls == [(f"{robot.base}/finish", {})]
     assert status["ok"] is True
-    assert client.done is True
-    assert client.done_reason == "finished"
-    assert client.finish_calls == 1
+    assert efe_env_client.done is True
+    assert efe_env_client.done_reason == "finished"
+    assert efe_env_client.finish_calls == 1
 
 
 def test_finish_falls_back_to_the_configured_base_url(monkeypatch):
@@ -503,16 +458,16 @@ def test_finish_falls_back_to_the_configured_base_url(monkeypatch):
             self.base = None
 
     monkeypatch.setitem(sys.modules, "rcb_client", SimpleNamespace(Robot=UrlOnlyRobot))
-    client = EfeEnvClient(base_url="http://sim:8000/")
+    efe_env_client = EfeEnvClient(base_url="http://sim:8000/")
     calls = []
 
     def fake_post(url, payload, timeout_s=60):
         calls.append((url, payload))
         return {"ok": True, "done": True, "reason": "finished"}
 
-    monkeypatch.setattr(client, "_post_json", fake_post)
+    monkeypatch.setattr(efe_env_client, "_post_json", fake_post)
 
-    client.finish()
+    efe_env_client.finish()
 
     assert calls == [("http://sim:8000/finish", {})]
 
@@ -523,10 +478,10 @@ def test_finish_reports_a_client_without_a_base_url():
             super().__init__(spec)
             self.base = None
 
-    client = EfeEnvClient(robot=NoBaseRobot({**_SPEC, "success_signal": "hidden"}))
+    efe_env_client = EfeEnvClient(robot=NoBaseRobot({**_SPEC, "success_signal": "hidden"}))
 
     with pytest.raises(RuntimeError, match="no base URL"):
-        client.finish()
+        efe_env_client.finish()
 
 
 def test_submit_rejects_unknown_camera(client, robot):

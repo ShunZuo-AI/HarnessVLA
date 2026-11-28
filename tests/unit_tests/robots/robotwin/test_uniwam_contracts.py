@@ -1,33 +1,20 @@
 # Copyright 2026 The RPent Authors.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     https://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
+"""验证UniWAM 动作模型接口。
 
-"""Feedback history and request isolation without simulator/model dependencies."""
+Feedback history and request isolation without simulator/model dependencies."""
 
 from __future__ import annotations
-
 from types import SimpleNamespace
-
 import numpy as np
 import pytest
-
-from robots.robotwin.env_client import RoboTwinEnvClient
-from robots.robotwin.primitives import RoboTwinPrimitives
+from environments.simulation.robotwin.planner_tools.robot_action_primitives import RoboTwinPrimitives
+from environments.simulation.robotwin.robot_connection_and_control.robot_command_client import RoboTwinEnvClient
 
 
 class FeedbackRPC:
-    """Return native state feedback distinct from the requested action values."""
+    """返回不同于请求值的原生状态反馈。"""
 
     def __init__(self):
         self.count = 0
@@ -39,17 +26,9 @@ class FeedbackRPC:
         result = {
             "instruction": "Use the hammer to beat the block.",
             "robot_state": {"qpos_target14": np.full(14, self.count)},
-            "episode_status": {
-                "actual_seed": 7,
-                "eval_success": False,
-                "take_action_cnt": self.count,
-                "step_lim": self.limit,
-            },
+            "episode_status": {"actual_seed": 7, "eval_success": False, "take_action_cnt": self.count, "step_lim": self.limit},
             "executed_actions": len(states),
-            "per_step": [
-                {"qpos_target14": state} if self.with_history else {}
-                for state in states
-            ],
+            "per_step": [{"qpos_target14": state} if self.with_history else {} for state in states],
         }
         return result
 
@@ -74,59 +53,59 @@ class FeedbackRPC:
 
 
 def test_history_covers_step_chunk_truncation_and_reset():
-    rpc = FeedbackRPC()
-    env = RoboTwinEnvClient(rpc, expected_meta={"seed": 7})
-    np.testing.assert_array_equal(env.qpos_history, np.zeros((1, 14)))
-    env.step(np.full(14, -99))
-    env.chunk_step(np.full((20, 14), -99))
-    np.testing.assert_array_equal(env.qpos_history[:, 0], np.arange(6, 22))
-    rpc.last_result[4]["per_step"][-1]["qpos_target14"][:] = -77
-    snapshot = env.qpos_history
+    rpc_client = FeedbackRPC()
+    environment = RoboTwinEnvClient(rpc_client, expected_meta={"seed": 7})
+    np.testing.assert_array_equal(environment.qpos_history, np.zeros((1, 14)))
+    environment.step(np.full(14, -99))
+    environment.chunk_step(np.full((20, 14), -99))
+    np.testing.assert_array_equal(environment.qpos_history[:, 0], np.arange(6, 22))
+    rpc_client.last_result[4]["per_step"][-1]["qpos_target14"][:] = -77
+    snapshot = environment.qpos_history
     snapshot[:] = -55
-    assert env.qpos_history[-1, 0] == 21
-    rpc.limit = 24
-    env.chunk_step(np.zeros((16, 14)))
-    np.testing.assert_array_equal(env.qpos_history[-3:, 0], [22, 23, 24])
-    before = env.qpos_history
-    env.render_camera("head")
-    np.testing.assert_array_equal(env.qpos_history, before)
-    env.reset()
-    np.testing.assert_array_equal(env.qpos_history, np.zeros((1, 14)))
+    assert environment.qpos_history[-1, 0] == 21
+    rpc_client.limit = 24
+    environment.chunk_step(np.zeros((16, 14)))
+    np.testing.assert_array_equal(environment.qpos_history[-3:, 0], [22, 23, 24])
+    before = environment.qpos_history
+    environment.render_camera("head")
+    np.testing.assert_array_equal(environment.qpos_history, before)
+    environment.reset()
+    np.testing.assert_array_equal(environment.qpos_history, np.zeros((1, 14)))
 
 
 def test_legacy_feedback_does_not_fabricate_history():
-    rpc = FeedbackRPC()
-    rpc.with_history = False
-    env = RoboTwinEnvClient(rpc, expected_meta={"seed": 7})
-    env.chunk_step(np.zeros((3, 16)), action_type="ee")
-    assert env.last_info["executed_actions"] == 3
+    rpc_client = FeedbackRPC()
+    rpc_client.with_history = False
+    environment = RoboTwinEnvClient(rpc_client, expected_meta={"seed": 7})
+    environment.chunk_step(np.zeros((3, 16)), action_type="ee")
+    assert environment.last_info["executed_actions"] == 3
     with pytest.raises(RuntimeError, match="per-step qpos"):
-        _ = env.qpos_history
+        _ = environment.qpos_history
 
 
 @pytest.mark.parametrize("operation", ["step", "chunk_step", "reset"])
 def test_failed_mutation_invalidates_history(monkeypatch, operation):
-    rpc = FeedbackRPC()
-    env = RoboTwinEnvClient(rpc, expected_meta={"seed": 7})
+    rpc_client = FeedbackRPC()
+    environment = RoboTwinEnvClient(rpc_client, expected_meta={"seed": 7})
 
     def fail(*args, **kwargs):
         raise TimeoutError("execution outcome unknown")
 
-    monkeypatch.setattr(rpc, "call", fail)
+    monkeypatch.setattr(rpc_client, "call", fail)
     with pytest.raises(TimeoutError):
         if operation == "reset":
-            env.reset()
+            environment.reset()
         else:
-            getattr(env, operation)(np.zeros(14))
+            getattr(environment, operation)(np.zeros(14))
     with pytest.raises(RuntimeError):
-        _ = env.qpos_history
+        _ = environment.qpos_history
 
 
 @pytest.mark.parametrize("operation", ["step", "chunk_step", "reset"])
 def test_invalid_feedback_blocks_history_until_reset(monkeypatch, operation):
-    rpc = FeedbackRPC()
-    env = RoboTwinEnvClient(rpc, expected_meta={"seed": 7})
-    original_info = rpc.info
+    rpc_client = FeedbackRPC()
+    environment = RoboTwinEnvClient(rpc_client, expected_meta={"seed": 7})
+    original_info = rpc_client.info
 
     def invalid_info(states=()):
         info = original_info(states)
@@ -135,26 +114,24 @@ def test_invalid_feedback_blocks_history_until_reset(monkeypatch, operation):
         return info
 
     with monkeypatch.context() as patch:
-        patch.setattr(rpc, "info", invalid_info)
+        patch.setattr(rpc_client, "info", invalid_info)
         with pytest.raises(ValueError):
             if operation == "reset":
-                env.reset()
+                environment.reset()
             else:
-                actions = (
-                    np.zeros((2, 14)) if operation == "chunk_step" else np.zeros(14)
-                )
-                getattr(env, operation)(actions)
-    env.step(np.zeros(14))
+                actions = np.zeros((2, 14)) if operation == "chunk_step" else np.zeros(14)
+                getattr(environment, operation)(actions)
+    environment.step(np.zeros(14))
     with pytest.raises(RuntimeError, match="Complete history is unavailable"):
-        _ = env.qpos_history
-    env.reset()
-    np.testing.assert_array_equal(env.qpos_history, np.zeros((1, 14)))
+        _ = environment.qpos_history
+    environment.reset()
+    np.testing.assert_array_equal(environment.qpos_history, np.zeros((1, 14)))
 
 
 @pytest.mark.parametrize("backend", ["fast-wam", "uniwam"])
 def test_analytic_intervention_is_in_next_policy_request(backend):
-    rpc = FeedbackRPC()
-    env = RoboTwinEnvClient(rpc, expected_meta={"seed": 7})
+    rpc_client = FeedbackRPC()
+    environment = RoboTwinEnvClient(rpc_client, expected_meta={"seed": 7})
     histories = []
     instructions = []
 
@@ -164,7 +141,7 @@ def test_analytic_intervention_is_in_next_policy_request(backend):
         return np.zeros((16, 14))
 
     primitives = RoboTwinPrimitives(
-        env=env,
+        env=environment,
         model=SimpleNamespace(predict=infer, action_type="qpos", history_length=16),
         seed=7,
         check_cancelled=lambda: None,
@@ -178,11 +155,6 @@ def test_analytic_intervention_is_in_next_policy_request(backend):
     np.testing.assert_array_equal(histories[1][:, 0], np.arange(2, 18))
     np.testing.assert_array_equal(histories[2][:, 0], np.arange(18, 34))
     np.testing.assert_array_equal(histories[3][:, 0], np.arange(34, 50))
-    assert rpc.count == 65
-    assert instructions == [
-        rpc.info()["instruction"],
-        "a proposed subtask",
-        "a proposed subtask",
-        rpc.info()["instruction"],
-    ]
-    assert result.data["prompt"] == rpc.info()["instruction"]
+    assert rpc_client.count == 65
+    assert instructions == [rpc_client.info()["instruction"], "a proposed subtask", "a proposed subtask", rpc_client.info()["instruction"]]
+    assert result.data["prompt"] == rpc_client.info()["instruction"]

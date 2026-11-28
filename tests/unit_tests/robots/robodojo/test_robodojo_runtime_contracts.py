@@ -1,52 +1,38 @@
 # Copyright 2026 The RPent Authors.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     https://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
-"""Offline RoboDojo configuration and read-only dispatch contracts."""
+"""验证RoboDojo 参数、服务选择、启动与关闭约定。
+
+Offline RoboDojo configuration and read-only dispatch contracts."""
 
 import argparse
 import json
 import os
 import sys
 from types import SimpleNamespace
-
 import numpy as np
 import pytest
+from environments.simulation.robodojo import register_robot_environment as robot_spec
+from environments.simulation.robodojo.planner_tools import arm_actions_and_observations as tools
+from harnessvla.robots.components import am_runtime
+from harnessvla.tools import Tool, iter_tools
 
-from robots.robodojo import robot_spec, tools
-from rpent.robots.components import am_runtime
-from rpent.tools import Tool, iter_tools
+runtime_factory_names = {"env": "start_environment_server", "sam3": "start_segmentation_server", "model": "spawn_model_server"}
 
 
 def _args(*flags):
-    parser = argparse.ArgumentParser()
-    robot_spec._add_cli_args(parser, False)
-    return parser.parse_args(["--task", "put_bottles_into_dustbin", *flags])
+    argument_parser = argparse.ArgumentParser()
+    robot_spec.add_robot_arguments(argument_parser, False)
+    return argument_parser.parse_args(["--task", "put_bottles_into_dustbin", *flags])
 
 
 @pytest.mark.parametrize(
     "success, metrics",
-    [
-        (True, {"score": 100.0}),
-        (False, {"score": 40.0}),
-        (False, {"score": 0.0}),
-        (False, {"score": None, "score_error": "RPC unavailable"}),
-        (None, {}),
-    ],
+    [(True, {"score": 100.0}), (False, {"score": 40.0}), (False, {"score": 0.0}), (False, {"score": None, "score_error": "RPC unavailable"}), (None, {})],
 )
 @pytest.mark.parametrize("mode", ["dev", "eval-fair"])
 def test_finalize_run_writes_environment_result(tmp_path, success, metrics, mode):
-    from rpent.evaluation import RunFinalizationContext
+    from harnessvla.evaluation import RunFinalizationContext
 
     task_desc = {"task": "put_bottles_into_dustbin", "layout": 2}
     if mode == "eval-fair":
@@ -83,12 +69,7 @@ def test_finalize_run_writes_environment_result(tmp_path, success, metrics, mode
         "environment_result_available": success is not None,
         "agent_error_present": True,
         "elapsed_s": 12.3,
-        "planner": {
-            "backend": context.planner,
-            "model": None,
-            "reasoning_effort": "low",
-            "max_turns": 20,
-        },
+        "planner": {"backend": context.planner, "model": None, "reasoning_effort": "low", "max_turns": 20},
         "planner_timeout_s": 60,
     }
     assert not (tmp_path / ".result.json.tmp").exists()
@@ -97,22 +78,13 @@ def test_finalize_run_writes_environment_result(tmp_path, success, metrics, mode
 def test_explicit_paths_do_not_read_workspace_or_mutate_parent(monkeypatch, tmp_path):
     monkeypatch.setenv("ROBODOJO_WORKSPACE", str(tmp_path))
     monkeypatch.setenv("PYTHONPATH", "inherited")
-    args = _args(
-        "--source-root",
-        str(tmp_path / "source"),
-        "--xpolicylab-root",
-        str(tmp_path / "policy"),
-    )
+    args = _args("--source-root", str(tmp_path / "source"), "--xpolicylab-root", str(tmp_path / "policy"))
     before = dict(os.environ)
-    env = robot_spec._runtime_overrides(args)
-    assert str(tmp_path / "source") in env["PYTHONPATH"].split(os.pathsep)
-    assert str(tmp_path / "policy") in env["PYTHONPATH"].split(os.pathsep)
+    environment = robot_spec._runtime_overrides(args)
+    assert str(tmp_path / "source") in environment["PYTHONPATH"].split(os.pathsep)
+    assert str(tmp_path / "policy") in environment["PYTHONPATH"].split(os.pathsep)
     assert dict(os.environ) == before
-    assert (
-        args.sim_python
-        == am_runtime.select_am(args, "robodojo").python
-        == sys.executable
-    )
+    assert args.sim_python == am_runtime.select_am(args, "robodojo").python == sys.executable
 
 
 def test_local_spawn_uses_packaged_source_root(monkeypatch, tmp_path):
@@ -135,9 +107,7 @@ def test_local_spawn_uses_packaged_source_root(monkeypatch, tmp_path):
 @pytest.mark.parametrize("explicit", [None, 0, 3])
 @pytest.mark.parametrize("component", ["env", "sam3", "vla"])
 @pytest.mark.parametrize("backend", ["vpp2", "awomo05"])
-def test_cuda_selection_is_only_overridden_explicitly(
-    monkeypatch, tmp_path, inherited, explicit, component, backend
-):
+def test_cuda_selection_is_only_overridden_explicitly(monkeypatch, tmp_path, inherited, explicit, component, backend):
     if inherited is None:
         monkeypatch.delenv("CUDA_VISIBLE_DEVICES", raising=False)
     else:
@@ -157,16 +127,14 @@ def test_cuda_selection_is_only_overridden_explicitly(
     args = _args("--source-root", str(tmp_path), "--vla-backend", backend, *flags)
     assert args.cuda_device == explicit
     if component == "vla":
-        robot_spec._spawn_model_server(args, tmp_path, rpc_options={})
+        robot_spec.spawn_model_server(args, tmp_path, rpc_options={})
     else:
-        getattr(robot_spec, f"_spawn_{component}_server")(args, tmp_path)
+        getattr(robot_spec, runtime_factory_names[component])(args, tmp_path)
     overrides = recorded.get("env_overrides", {})
     if component != "sam3":
         assert ("CUDA_VISIBLE_DEVICES" in overrides) == (explicit is not None)
         child_env = dict(os.environ, **overrides)
-        assert child_env.get("CUDA_VISIBLE_DEVICES") == (
-            inherited if explicit is None else str(explicit)
-        )
+        assert child_env.get("CUDA_VISIBLE_DEVICES") == (inherited if explicit is None else str(explicit))
     flag = "--cuda-device"
     cmd = recorded["cmd"]
     if component != "vla":
@@ -178,7 +146,7 @@ def test_cuda_selection_is_only_overridden_explicitly(
 
 
 def test_task_inventory_uses_explicit_checkout(tmp_path, monkeypatch):
-    from robots.robodojo import tasks
+    from environments.simulation.robodojo.robot_tasks import robot_task_definitions as tasks
 
     configs = tmp_path / "task/RoboDojo/config"
     configs.mkdir(parents=True)
@@ -195,17 +163,9 @@ def test_task_inventory_uses_explicit_checkout(tmp_path, monkeypatch):
 @pytest.mark.parametrize("component", ["env", "vla"])
 def test_borrowed_endpoint_needs_no_local_paths(monkeypatch, tmp_path, component):
     client = object()
-    monkeypatch.setattr(
-        robot_spec,
-        "make_rpc_client",
-        lambda endpoint, **kwargs: client,
-    )
+    monkeypatch.setattr(robot_spec, "make_rpc_client", lambda endpoint, **kwargs: client)
     args = _args(f"--{component}-endpoint", "http://example:1234")
-    result = (
-        robot_spec._spawn_model_server(args, tmp_path, rpc_options={})
-        if component == "vla"
-        else robot_spec._spawn_env_server(args, tmp_path)
-    )
+    result = robot_spec.spawn_model_server(args, tmp_path, rpc_options={}) if component == "vla" else robot_spec.start_environment_server(args, tmp_path)
     assert result == (None, client)
 
 
@@ -222,7 +182,7 @@ def test_env_spawn_uses_explicit_interpreter_and_child_paths(monkeypatch, tmp_pa
     monkeypatch.setattr(robot_spec, "ProcessDaemon", Daemon)
     monkeypatch.setattr(am_runtime, "ProcessDaemon", Daemon)
     args = _args("--source-root", str(tmp_path), "--sim-python", sys.executable)
-    robot_spec._spawn_env_server(args, tmp_path)
+    robot_spec.start_environment_server(args, tmp_path)
     assert recorded["cmd"][0] == sys.executable
     assert recorded["started"]
     assert "--parent-watch" in recorded["cmd"]
@@ -231,12 +191,10 @@ def test_env_spawn_uses_explicit_interpreter_and_child_paths(monkeypatch, tmp_pa
 
 
 @pytest.mark.parametrize("version", [None, 1, 2])
-def test_env_connection_checks_action_protocol_before_reset(
-    monkeypatch, tmp_path, agent_module, fake_env, version
-):
-    from robots.robodojo import env_server
-    from rpent.dashboard.events import NullDashboardEventSink
-    from rpent.robots import runtime
+def test_env_connection_checks_action_protocol_before_reset(monkeypatch, tmp_path, agent_module, fake_env, version):
+    from environments.simulation.robodojo.robot_connection_and_control import robot_command_server as env_server
+    from harnessvla.dashboard.dashboard_events import NullDashboardEventSink
+    from harnessvla.robots import manage_robot_services as runtime
 
     meta = {}
 
@@ -245,11 +203,7 @@ def test_env_connection_checks_action_protocol_before_reset(
         return SimpleNamespace(close=lambda: None)
 
     monkeypatch.setattr(agent_module, "RoboDojoAgentEnv", create_env)
-    monkeypatch.setattr(
-        env_server,
-        "RoboDojoEnvFacade",
-        lambda env: SimpleNamespace(serve=lambda **kwargs: None),
-    )
+    monkeypatch.setattr(env_server, "RoboDojoEnvFacade", lambda env: SimpleNamespace(serve=lambda **kwargs: None))
     monkeypatch.setattr(sys, "argv", ["env_server"])
     env_server.main()
     assert meta["action_protocol_version"] == 1
@@ -269,48 +223,37 @@ def test_env_connection_checks_action_protocol_before_reset(
         assert method == "env.get_status"
         return env.get_status()
 
-    rpc = SimpleNamespace(call=call, close=lambda: calls.append("close"))
-    monkeypatch.setattr(robot_spec, "_spawn_env_server", lambda *args: (None, rpc))
+    rpc_client = SimpleNamespace(call=call, close=lambda: calls.append("close"))
+    monkeypatch.setattr(robot_spec, "start_environment_server", lambda *args: (None, rpc_client))
     monkeypatch.setattr(runtime, "wait_for_ready", lambda *args, **kwargs: None)
     config = _args("--env-endpoint", "socket://localhost:1234")
     if version == 1:
-        _, connected = robot_spec._init_runtime(
-            config, tmp_path, NullDashboardEventSink(), {"env"}
-        )
+        _, connected = robot_spec.initialize_robot_runtime(config, tmp_path, NullDashboardEventSink(), {"env"})
         assert connected["env"].policy_observation()["inference_index"] == 0
         assert calls == ["env.get_env_meta", "env.reset", "env.get_status"]
     else:
-        with pytest.raises(
-            RuntimeError, match="env_meta mismatch.*action_protocol_version"
-        ):
-            robot_spec._init_runtime(
-                config, tmp_path, NullDashboardEventSink(), {"env"}
-            )
+        with pytest.raises(RuntimeError, match="env_meta mismatch.*action_protocol_version"):
+            robot_spec.initialize_robot_runtime(config, tmp_path, NullDashboardEventSink(), {"env"})
         assert calls == ["env.get_env_meta", "close"]
 
 
 @pytest.mark.parametrize("backend", ["vpp2", "awomo05"])
 @pytest.mark.parametrize("backend_flag", ["--am-backend", "--vla-backend"])
-def test_runtime_connects_selected_backend(
-    monkeypatch, tmp_path, backend, backend_flag
-):
-    from robots.robodojo.awomo05_client import Awomo05Client
-    from robots.robodojo.vpp2_client import VPP2Client
-    from rpent.dashboard.events import NullDashboardEventSink
+def test_runtime_connects_selected_backend(monkeypatch, tmp_path, backend, backend_flag):
+    from environments.simulation.robodojo.action_models.awomo05_client import Awomo05Client
+    from environments.simulation.robodojo.action_models.vpp2_client import VPP2Client
+    from harnessvla.dashboard.dashboard_events import NullDashboardEventSink
 
-    rpc = object()
-    monkeypatch.setattr(robot_spec, "_spawn_model_server", lambda *a, **kw: (None, rpc))
+    rpc_client = object()
+    monkeypatch.setattr(robot_spec, "spawn_model_server", lambda *a, **kw: (None, rpc_client))
     monkeypatch.setattr(robot_spec, "try_wait_server", lambda *a, post_fn: post_fn())
-    daemons, kwargs = robot_spec._init_runtime(
-        _args(backend_flag, backend, "--am-endpoint", "socket://localhost:1234"),
-        tmp_path,
-        NullDashboardEventSink(),
-        {"vla"},
+    daemons, kwargs = robot_spec.initialize_robot_runtime(
+        _args(backend_flag, backend, "--am-endpoint", "socket://localhost:1234"), tmp_path, NullDashboardEventSink(), {"vla"}
     )
     assert daemons == []
     client = kwargs["vla_client"]
     assert isinstance(client, VPP2Client if backend == "vpp2" else Awomo05Client)
-    assert client._client is rpc
+    assert client._client is rpc_client
 
 
 @pytest.mark.parametrize("lifting_arm", ["left", "right"])
@@ -320,13 +263,7 @@ def test_pi0_pick_monitors_both_arms_and_preserves_policy_input(lifting_arm):
         for arm in ("left", "right"):
             state[f"{arm}_ee_pose"] = [0, 0, z if arm == lifting_arm else 1]
             state[f"{arm}_ee_joint_state"] = [0.2]
-        return {
-            "state": state,
-            "vision": {
-                name: {"color": np.zeros((2, 2, 3))}
-                for name in ("cam_head", "cam_left_wrist", "cam_right_wrist")
-            },
-        }
+        return {"state": state, "vision": {name: {"color": np.zeros((2, 2, 3))} for name in ("cam_head", "cam_left_wrist", "cam_right_wrist")}}
 
     obs = observation(1)
     frames = iter([observation(0.9), observation(0.96)])
@@ -344,9 +281,7 @@ def test_pi0_pick_monitors_both_arms_and_preserves_policy_input(lifting_arm):
         return next(frames), 0, False, {"status": {"step": 1, "step_limit": 10}}
 
     primitives = SimpleNamespace(
-        env=SimpleNamespace(get_obs=lambda: obs, step=step),
-        vla_client=SimpleNamespace(predict=predict),
-        _check_cancelled=lambda: None,
+        env=SimpleNamespace(get_obs=lambda: obs, step=step), vla_client=SimpleNamespace(predict=predict), _check_cancelled=lambda: None
     )
     result = tools.pi0_pick(primitives, None, "pick bottle", arm="right").data
     assert result["success"] is True
@@ -357,20 +292,14 @@ def test_pi0_pick_monitors_both_arms_and_preserves_policy_input(lifting_arm):
 
 
 def test_pi0_pick_stops_the_chunk_when_the_grasp_is_held():
-    """The actions after a held grasp would reopen the gripper."""
+    """抓取后的剩余预测会重新打开夹爪。"""
 
     def observation(z):
         state = {}
         for arm in ("left", "right"):
             state[f"{arm}_ee_pose"] = [0, 0, z]
             state[f"{arm}_ee_joint_state"] = [0.2]
-        return {
-            "state": state,
-            "vision": {
-                name: {"color": np.zeros((2, 2, 3))}
-                for name in ("cam_head", "cam_left_wrist", "cam_right_wrist")
-            },
-        }
+        return {"state": state, "vision": {name: {"color": np.zeros((2, 2, 3))} for name in ("cam_head", "cam_left_wrist", "cam_right_wrist")}}
 
     obs = observation(1.0)
     frames = iter([observation(0.94), observation(0.99), observation(0.99)])
@@ -381,9 +310,7 @@ def test_pi0_pick_stops_the_chunk_when_the_grasp_is_held():
         return next(frames), 0, False, {"status": {"step": 1, "step_limit": 99}}
 
     primitives = SimpleNamespace(
-        env=SimpleNamespace(get_obs=lambda: obs, step=step),
-        vla_client=SimpleNamespace(predict=lambda _: np.zeros((3, 14))),
-        _check_cancelled=lambda: None,
+        env=SimpleNamespace(get_obs=lambda: obs, step=step), vla_client=SimpleNamespace(predict=lambda _: np.zeros((3, 14))), _check_cancelled=lambda: None
     )
     result = tools.pi0_pick(primitives, None, "pick bottle", arm="right").data
     assert result["success"] is True
@@ -391,9 +318,7 @@ def test_pi0_pick_stops_the_chunk_when_the_grasp_is_held():
     assert len(executed) == 2
 
 
-@pytest.mark.parametrize(
-    "name", ["move_to", "set_gripper", "stabilize", "place_in_bin"]
-)
+@pytest.mark.parametrize("name", ["move_to", "set_gripper", "stabilize", "place_in_bin"])
 def test_removed_motion_tools_have_no_implementation(name):
     assert not hasattr(tools, name)
     assert name not in {definition.name for definition in iter_tools(tools)}
@@ -401,64 +326,48 @@ def test_removed_motion_tools_have_no_implementation(name):
 
 @pytest.fixture
 def saved_camera(tmp_path, fake_env):
-    from rpent.session import EnvState
+    from harnessvla.session import EnvState
 
     def save(camera):
         depth = camera.get("depth", camera.get("distance_to_image_plane"))
         camera = {"color": np.zeros((*depth.shape, 3), dtype=np.uint8), **camera}
-        env = fake_env(limit=10)
-        env.get_obs = lambda: {"vision": {"cam_head": camera}, "instruction": "Pick."}
+        environment = fake_env(limit=10)
+        environment.get_obs = lambda: {"vision": {"cam_head": camera}, "instruction": "Pick."}
         state = EnvState(tmp_path)
-        tools.dump_state(SimpleNamespace(env=env), state)
+        tools.dump_state(SimpleNamespace(env=environment), state)
         return state
 
     return save
 
 
 def test_readers_are_readonly_and_do_not_act(saved_camera):
-    from rpent.robots.components.sam3_client import Sam3Result
+    from harnessvla.robots.components.sam3_client import Sam3Result
 
-    obs = {
-        "vision": {
-            "cam_head": {
-                "depth": np.ones((2, 2)),
-                "color": np.zeros((2, 2, 3)),
-                "intrinsic_matrix": np.eye(3),
-                "extrinsic_matrix": np.eye(4),
-            }
-        }
+    observation = {
+        "vision": {"cam_head": {"depth": np.ones((2, 2)), "color": np.zeros((2, 2, 3)), "intrinsic_matrix": np.eye(3), "extrinsic_matrix": np.eye(4)}}
     }
-    primitives = SimpleNamespace(
-        _last_obs=obs,
-        sam3_client=SimpleNamespace(segment=lambda *a, **kw: Sam3Result(found=False)),
-    )
-    for name in [
-        "back_project",
-        "segment",
-        "view_env_state",
-    ]:
+    primitives = SimpleNamespace(_last_obs=observation, sam3_client=SimpleNamespace(segment=lambda *a, **kw: Sam3Result(found=False)))
+    for name in ["back_project", "segment", "view_env_state"]:
         assert getattr(tools, name).readonly
     assert not isinstance(tools.get_reward_details, Tool)
     assert not isinstance(tools.get_safety_status, Tool)
-    state = saved_camera(obs["vision"]["cam_head"])
+    state = saved_camera(observation["vision"]["cam_head"])
     assert tools.back_project(state, 0, 0).data["world_xyz"] == [0, 0, -1]
     assert tools.segment(primitives, None, "object").data["found"] is False
 
 
 def test_back_project_row_axis_follows_the_usd_camera_frame(saved_camera):
-    """Image rows grow downward, the camera frame's +Y grows upward."""
-    obs = {
+    """图像行向下递增，相机 Y 轴向上。"""
+    observation = {
         "vision": {
             "cam_head": {
                 "depth": np.full((3, 3), 2.0),
-                "intrinsic_matrix": np.array(
-                    [[1.0, 0.0, 1.0], [0.0, 1.0, 1.0], [0.0, 0.0, 1.0]]
-                ),
+                "intrinsic_matrix": np.array([[1.0, 0.0, 1.0], [0.0, 1.0, 1.0], [0.0, 0.0, 1.0]]),
                 "extrinsic_matrix": np.eye(4),
             }
         }
     }
-    state = saved_camera(obs["vision"]["cam_head"])
+    state = saved_camera(observation["vision"]["cam_head"])
     above = tools.back_project(state, 0, 1).data["world_xyz"]
     below = tools.back_project(state, 2, 1).data["world_xyz"]
     assert above == [0.0, 2.0, -2.0]
@@ -468,12 +377,8 @@ def test_back_project_row_axis_follows_the_usd_camera_frame(saved_camera):
 def test_back_project_applies_camera_to_world_transform(saved_camera):
     camera = {
         "distance_to_image_plane": np.full((3, 3), 2.0),
-        "intrinsic_matrix": np.array(
-            [[2.0, 0.0, 1.0], [0.0, 2.0, 1.0], [0.0, 0.0, 1.0]]
-        ),
-        "extrinsic_matrix": np.array(
-            [[0, -1, 0, 3], [1, 0, 0, 4], [0, 0, 1, 5], [0, 0, 0, 1]]
-        ),
+        "intrinsic_matrix": np.array([[2.0, 0.0, 1.0], [0.0, 2.0, 1.0], [0.0, 0.0, 1.0]]),
+        "extrinsic_matrix": np.array([[0, -1, 0, 3], [1, 0, 0, 4], [0, 0, 1, 5], [0, 0, 0, 1]]),
     }
     state = saved_camera(camera)
     # Pixel (2, 2) is (1, -1, -2) in USD camera coordinates, then rotated
@@ -484,11 +389,7 @@ def test_back_project_applies_camera_to_world_transform(saved_camera):
 
 @pytest.mark.parametrize("depth", [0.0, -1.0, np.nan, np.inf])
 def test_back_project_rejects_invalid_depth(depth, saved_camera):
-    camera = {
-        "depth": np.array([[depth]]),
-        "intrinsic_matrix": np.eye(3),
-        "extrinsic_matrix": np.eye(4),
-    }
+    camera = {"depth": np.array([[depth]]), "intrinsic_matrix": np.eye(3), "extrinsic_matrix": np.eye(4)}
     state = saved_camera(camera)
     result = tools.back_project(state, 0, 0).data
     assert "invalid depth" in result["error"]
@@ -496,15 +397,13 @@ def test_back_project_rejects_invalid_depth(depth, saved_camera):
 
 
 @pytest.mark.parametrize("task", ["put_bottles_into_dustbin", "stack_bowls_random"])
-def test_toolkit_exposes_new_primitives_without_legacy_actions(
-    monkeypatch, tmp_path, task, fake_env
-):
-    from robots.robodojo import toolkit as module
-    from rpent.dashboard.events import NullDashboardEventSink
-    from rpent.memory import MemoryManager
-    from rpent.robots.base import get_toolkit
-    from rpent.robots.robot_spec import RunConfig
-    from rpent.utils import logging
+def test_toolkit_exposes_new_primitives_without_legacy_actions(monkeypatch, tmp_path, task, fake_env):
+    from environments.simulation.robodojo.planner_tools import planner_tool_registration as module
+    from harnessvla.dashboard.dashboard_events import NullDashboardEventSink
+    from harnessvla.memory import MemoryManager
+    from harnessvla.robots.discover_robot_environments import get_toolkit
+    from harnessvla.robots.robot_spec import RunConfig
+    from harnessvla.utils import run_logging as logging
 
     monkeypatch.setattr(logging, "_output_dir", tmp_path / "output")
     monkeypatch.setattr(module, "get_output_dir", lambda: tmp_path / "output")
@@ -516,12 +415,7 @@ def test_toolkit_exposes_new_primitives_without_legacy_actions(
         "robodojo",
         runtime_kwargs={"env": env, "task": task},
         dashboard_events=NullDashboardEventSink(),
-        config=RunConfig(
-            recipe_tag=task,
-            output_dir=tmp_path / "output",
-            prompt_vars={"memory_dir": str(tmp_path / "memory")},
-            task_desc={"task": task},
-        ),
+        config=RunConfig(recipe_tag=task, output_dir=tmp_path / "output", prompt_vars={"memory_dir": str(tmp_path / "memory")}, task_desc={"task": task}),
     )
     assert isinstance(toolkit, module.RoboDojoToolkit)
     assert isinstance(toolkit.memory, MemoryManager)
@@ -533,20 +427,10 @@ def test_toolkit_exposes_new_primitives_without_legacy_actions(
     assert "vpp2_act" not in names  # This component-only toolkit has no model.
     assert "reset" not in names
     assert "finish" in names
-    for name in (
-        "pi0_pick",
-        "stabilize",
-        "place_in_bin",
-        "get_reward_details",
-        "get_safety_status",
-        "get_score",
-        "evaluation_metrics",
-    ):
+    for name in ("pi0_pick", "stabilize", "place_in_bin", "get_reward_details", "get_safety_status", "get_score", "evaluation_metrics"):
         assert name not in names
         assert toolkit.execute_tool(name, {}).data == {"error": f"unknown tool: {name}"}
-    result = toolkit.execute_tool(
-        "finish", {"status": "stuck", "summary": "Observation only"}
-    ).data
+    result = toolkit.execute_tool("finish", {"status": "stuck", "summary": "Observation only"}).data
     assert result["_finish"] is True
     assert result["status"] == "stuck"
     assert result["success"] is None
@@ -568,7 +452,7 @@ def test_toolkit_exposes_new_primitives_without_legacy_actions(
 
 @pytest.mark.parametrize("missing", ["runtime_kwargs", "dashboard_events", "config"])
 def test_registry_toolkit_factory_requires_cli_arguments(missing):
-    from rpent.robots.base import get_toolkit
+    from harnessvla.robots.discover_robot_environments import get_toolkit
 
     kwargs = {"runtime_kwargs": {}, "dashboard_events": None, "config": None}
     del kwargs[missing]
@@ -577,18 +461,10 @@ def test_registry_toolkit_factory_requires_cli_arguments(missing):
 
 
 def test_registry_toolkit_factory_rejects_unknown_arguments():
-    from rpent.robots.base import get_toolkit
+    from harnessvla.robots.discover_robot_environments import get_toolkit
 
-    with pytest.raises(
-        TypeError, match="unexpected keyword argument 'primitives_kwargs'"
-    ):
-        get_toolkit(
-            "robodojo",
-            runtime_kwargs={},
-            dashboard_events=None,
-            config=None,
-            primitives_kwargs={},
-        )
+    with pytest.raises(TypeError, match="unexpected keyword argument 'primitives_kwargs'"):
+        get_toolkit("robodojo", runtime_kwargs={}, dashboard_events=None, config=None, primitives_kwargs={})
 
 
 def test_task_guidance_is_scoped_and_tools_are_injected():
@@ -619,7 +495,7 @@ def test_task_guidance_is_scoped_and_tools_are_injected():
 
 @pytest.mark.parametrize("backend", ["vpp2", "awomo05"])
 def test_default_runtime_starts_env_sam3_and_model(monkeypatch, tmp_path, backend):
-    from rpent.dashboard.events import NullDashboardEventSink
+    from harnessvla.dashboard.dashboard_events import NullDashboardEventSink
 
     started = []
     waited = []
@@ -629,9 +505,7 @@ def test_default_runtime_starts_env_sam3_and_model(monkeypatch, tmp_path, backen
             started.append(component)
             return None, object()
 
-        monkeypatch.setattr(
-            robot_spec, f"_spawn_{'model' if name == 'vla' else name}_server", spawn
-        )
+        monkeypatch.setattr(robot_spec, runtime_factory_names["model" if name == "vla" else name], spawn)
 
     def wait(daemons, events, component, *args, **kwargs):
         assert started == ["env", "vla", "sam3"]
@@ -639,40 +513,33 @@ def test_default_runtime_starts_env_sam3_and_model(monkeypatch, tmp_path, backen
         return {}
 
     monkeypatch.setattr(robot_spec, "try_wait_server", wait)
-    daemons, kwargs = robot_spec._init_runtime(
-        _args("--am-backend", backend, "--am-endpoint", "socket://localhost:1234"),
-        tmp_path,
-        NullDashboardEventSink(),
-        None,
+    daemons, kwargs = robot_spec.initialize_robot_runtime(
+        _args("--am-backend", backend, "--am-endpoint", "socket://localhost:1234"), tmp_path, NullDashboardEventSink(), None
     )
     assert started == ["env", "vla", "sam3"]
     assert waited == ["env", "sam3", "vla"]
     assert daemons == []
     assert "vla_client" not in kwargs
-    assert "vla" in {
-        item["name"]
-        for item in robot_spec.ROBODOJO_DASHBOARD_SPEC["runtime_components"]
-    }
+    assert "vla" in {item["name"] for item in robot_spec.ROBODOJO_DASHBOARD_SPEC["runtime_components"]}
 
 
 def test_flash_rejected_before_services_start(monkeypatch, tmp_path):
-    from rpent.dashboard.events import NullDashboardEventSink
+    from harnessvla.dashboard.dashboard_events import NullDashboardEventSink
 
     args = _args()
     args.planner = "flash"
-    monkeypatch.setattr(
-        robot_spec, "_spawn_env_server", lambda *a: pytest.fail("simulator started")
-    )
+    monkeypatch.setattr(robot_spec, "start_environment_server", lambda *a: pytest.fail("simulator started"))
     assert robot_spec.get_robot_spec().run_flash is None
     with pytest.raises(ValueError, match="Flash replay is unavailable"):
         robot_spec.get_robot_spec().validate_args(args)
     with pytest.raises(ValueError, match="Flash replay is unavailable"):
-        robot_spec._init_runtime(args, tmp_path, NullDashboardEventSink(), None)
+        robot_spec.initialize_robot_runtime(args, tmp_path, NullDashboardEventSink(), None)
 
 
 @pytest.fixture
 def runtime_services(monkeypatch):
-    from robots.robodojo import env_client, vpp2_server
+    from environments.simulation.robodojo.action_models import vpp2_server
+    from environments.simulation.robodojo.robot_connection_and_control import robot_command_client as env_client
 
     events = []
     failure = {}
@@ -691,27 +558,13 @@ def runtime_services(monkeypatch):
             assert method == "healthz"
             return {"status": "ok"}
 
-        rpc = SimpleNamespace(call=call, close=lambda: events.append(("close", name)))
+        rpc_client = SimpleNamespace(call=call, close=lambda: events.append(("close", name)))
         # The environment is owned, while the model service is borrowed.
-        daemon = (
-            SimpleNamespace(
-                name=name, poll=lambda: None, stop=lambda: events.append(("stop", name))
-            )
-            if name == "env"
-            else None
-        )
-        return daemon, rpc
+        daemon = SimpleNamespace(name=name, poll=lambda: None, stop=lambda: events.append(("stop", name))) if name == "env" else None
+        return daemon, rpc_client
 
-    for component, suffix in (
-        ("env", "env"),
-        ("sam3", "sam3"),
-        ("vla", "model"),
-    ):
-        monkeypatch.setattr(
-            robot_spec,
-            f"_spawn_{suffix}_server",
-            lambda config, output, name=component, **kwargs: spawn(name, config),
-        )
+    for component, suffix in (("env", "env"), ("sam3", "sam3"), ("vla", "model")):
+        monkeypatch.setattr(robot_spec, runtime_factory_names[suffix], lambda config, output, name=component, **kwargs: spawn(name, config))
 
     def environment(rpc, **kwargs):
         events.append(("connect", "env"))
@@ -719,7 +572,7 @@ def runtime_services(monkeypatch):
         return rpc
 
     monkeypatch.setattr(env_client, "RoboDojoEnvClient", environment)
-    from robots.robodojo import awomo05_client
+    from environments.simulation.robodojo.action_models import awomo05_client
 
     original = awomo05_client.Awomo05Client
 
@@ -728,7 +581,7 @@ def runtime_services(monkeypatch):
         return original(rpc)
 
     monkeypatch.setattr(awomo05_client, "Awomo05Client", connect)
-    from robots.robodojo import vpp2_client
+    from environments.simulation.robodojo.action_models import vpp2_client
 
     original_vpp2 = vpp2_client.VPP2Client
 
@@ -737,127 +590,85 @@ def runtime_services(monkeypatch):
         return original_vpp2(rpc)
 
     monkeypatch.setattr(vpp2_client, "VPP2Client", connect_vpp2)
-    monkeypatch.setattr(
-        vpp2_server,
-        "model_paths",
-        lambda *args: pytest.fail("unexpected VPP2 weight lookup"),
-    )
+    monkeypatch.setattr(vpp2_server, "model_paths", lambda *args: pytest.fail("unexpected VPP2 weight lookup"))
     return events, failure
 
 
 @pytest.mark.parametrize("backend", ["vpp2", "awomo05"])
 @pytest.mark.parametrize("phase", ["spawn", "connect"])
 @pytest.mark.parametrize("error_type", [ValueError, KeyboardInterrupt, SystemExit])
-def test_runtime_failure_cleans_owned_processes_and_pending_connections(
-    runtime_services, tmp_path, backend, phase, error_type
-):
-    from rpent.dashboard.events import NullDashboardEventSink
+def test_runtime_failure_cleans_owned_processes_and_pending_connections(runtime_services, tmp_path, backend, phase, error_type):
+    from harnessvla.dashboard.dashboard_events import NullDashboardEventSink
 
     events, failure = runtime_services
     error = error_type("interrupted startup")
     failure.update(phase=phase, error=error)
     config = _args("--vla-backend", backend, "--vla-endpoint", "http://model")
-    with pytest.raises(
-        RuntimeError if error_type is ValueError else error_type
-    ) as caught:
-        robot_spec._init_runtime(
-            config, tmp_path, NullDashboardEventSink(), {"env", "vla"}
-        )
+    with pytest.raises(RuntimeError if error_type is ValueError else error_type) as caught:
+        robot_spec.initialize_robot_runtime(config, tmp_path, NullDashboardEventSink(), {"env", "vla"})
     if error_type is not ValueError:
         assert caught.value is error
-    assert [(op, name) for op, name in events if op == "stop"] == [("stop", "env")]
-    assert {name for op, name in events if op == "close"} == (
-        {"env"} if phase == "spawn" else {"env", "vla"}
-    )
+    assert [(operation, name) for operation, name in events if operation == "stop"] == [("stop", "env")]
+    assert {name for operation, name in events if operation == "close"} == ({"env"} if phase == "spawn" else {"env", "vla"})
     assert (("connect", "env") in events) == (phase == "connect")
 
 
 @pytest.mark.parametrize("backend", ["vpp2", "awomo05"])
-def test_borrowed_model_rpc_uses_backend_session_options(
-    monkeypatch, tmp_path, backend
-):
-    from rpent.dashboard.events import NullDashboardEventSink
+def test_borrowed_model_rpc_uses_backend_session_options(monkeypatch, tmp_path, backend):
+    from harnessvla.dashboard.dashboard_events import NullDashboardEventSink
 
     called = []
-    monkeypatch.setattr(
-        robot_spec,
-        "make_rpc_client",
-        lambda endpoint, **kw: called.append((endpoint, kw)),
-    )
+    monkeypatch.setattr(robot_spec, "make_rpc_client", lambda endpoint, **kw: called.append((endpoint, kw)))
     monkeypatch.setattr(robot_spec, "try_wait_server", lambda *a, **kw: {})
     config = _args("--vla-backend", backend, "--vla-endpoint", "socket://model:1234")
-    daemons, _ = robot_spec._init_runtime(
-        config, tmp_path, NullDashboardEventSink(), {"vla"}
-    )
+    daemons, _ = robot_spec.initialize_robot_runtime(config, tmp_path, NullDashboardEventSink(), {"vla"})
     assert daemons == []
-    assert called == [
-        (
-            "socket://model:1234",
-            {"enable_sessions": True} if backend == "awomo05" else {},
-        )
-    ]
+    assert called == [("socket://model:1234", {"enable_sessions": True} if backend == "awomo05" else {})]
 
 
 @pytest.mark.parametrize("backend", ["vpp2", "awomo05"])
 def test_backends_accept_shared_sam3_endpoint(runtime_services, tmp_path, backend):
-    from rpent.dashboard.events import NullDashboardEventSink
+    from harnessvla.dashboard.dashboard_events import NullDashboardEventSink
 
     events, _ = runtime_services
     config = _args("--vla-backend", backend, "--sam3-endpoint", "http://sam3")
     robot_spec._validate_args(config)
-    _, runtime = robot_spec._init_runtime(
-        config, tmp_path, NullDashboardEventSink(), {"sam3"}
-    )
+    _, runtime = robot_spec.initialize_robot_runtime(config, tmp_path, NullDashboardEventSink(), {"sam3"})
     assert "sam3_client" in runtime
     assert ("spawn", "sam3") in events
     assert not any(name == "vla" for _, name in events)
 
 
-@pytest.mark.parametrize(
-    "backend,variable", [("vpp2", "VPP2_MODEL_PATH"), ("awomo05", "AWOMO05_MODEL_PATH")]
-)
-def test_resource_root_uses_selected_backend_environment(
-    monkeypatch, backend, variable
-):
+@pytest.mark.parametrize("backend,variable", [("vpp2", "VPP2_MODEL_PATH"), ("awomo05", "AWOMO05_MODEL_PATH")])
+def test_resource_root_uses_selected_backend_environment(monkeypatch, backend, variable):
 
     monkeypatch.setenv("VPP2_MODEL_PATH", "/models/vpp2")
     monkeypatch.setenv("AWOMO05_MODEL_PATH", "/models/awomo")
     config = _args("--vla-backend", backend)
-    assert (
-        am_runtime.select_am(config, "robodojo").checkpoint
-        == {"VPP2_MODEL_PATH": "/models/vpp2", "AWOMO05_MODEL_PATH": "/models/awomo"}[
-            variable
-        ]
-    )
+    assert am_runtime.select_am(config, "robodojo").checkpoint == {"VPP2_MODEL_PATH": "/models/vpp2", "AWOMO05_MODEL_PATH": "/models/awomo"}[variable]
     config.am_checkpoint = "/explicit"
     assert am_runtime.select_am(config, "robodojo").checkpoint == "/explicit"
 
 
 @pytest.mark.parametrize("backend", ["vpp2", "awomo05"])
-def test_missing_model_resources_fail_before_any_service_starts(
-    monkeypatch, tmp_path, backend
-):
-    from robots.robodojo import robot_spec
-    from rpent.dashboard.events import NullDashboardEventSink
+def test_missing_model_resources_fail_before_any_service_starts(monkeypatch, tmp_path, backend):
+    from environments.simulation.robodojo import register_robot_environment as robot_spec
+    from harnessvla.dashboard.dashboard_events import NullDashboardEventSink
 
     def unexpected_start(*args, **kwargs):
         pytest.fail("service started before resource validation")
 
     for name in ("env", "sam3", "model"):
-        monkeypatch.setattr(robot_spec, f"_spawn_{name}_server", unexpected_start)
-    config = _args(
-        "--vla-backend", backend, "--vla-model-path", str(tmp_path / "missing")
-    )
+        monkeypatch.setattr(robot_spec, runtime_factory_names[name], unexpected_start)
+    config = _args("--vla-backend", backend, "--vla-model-path", str(tmp_path / "missing"))
     with pytest.raises(FileNotFoundError, match="resource missing"):
-        robot_spec._init_runtime(config, tmp_path, NullDashboardEventSink(), None)
+        robot_spec.initialize_robot_runtime(config, tmp_path, NullDashboardEventSink(), None)
 
 
 @pytest.mark.parametrize("backend", ["vpp2", "awomo05"])
 @pytest.mark.parametrize("phase", ["start", "connect"])
-def test_model_startup_failure_stops_owned_process(
-    tmp_path, monkeypatch, backend, phase
-):
-    from robots.robodojo import robot_spec
+def test_model_startup_failure_stops_owned_process(tmp_path, monkeypatch, backend, phase):
+    from environments.simulation.robodojo import register_robot_environment as robot_spec
 
     events = []
 
@@ -880,18 +691,9 @@ def test_model_startup_failure_stops_owned_process(
     monkeypatch.setattr(am_runtime, "ProcessDaemon", Daemon)
     monkeypatch.setattr(robot_spec, "pick_free_port", lambda: 9205)
     monkeypatch.setattr(robot_spec, "make_rpc_client", fail)
-    config = _args(
-        "--vla-backend",
-        backend,
-        "--vla-model-path",
-        str(tmp_path),
-    )
+    config = _args("--vla-backend", backend, "--vla-model-path", str(tmp_path))
     with pytest.raises(RuntimeError, match="model startup failed"):
-        robot_spec._spawn_model_server(
-            config,
-            tmp_path,
-            rpc_options={"enable_sessions": True} if backend == "awomo05" else {},
-        )
+        robot_spec.spawn_model_server(config, tmp_path, rpc_options={"enable_sessions": True} if backend == "awomo05" else {})
     assert events == ["start", "stop"]
 
 
@@ -904,30 +706,18 @@ def test_policy_accepts_native_action_type(backend, action_type, explicit):
 
 @pytest.mark.parametrize(
     "backend,flag,value",
-    [
-        ("vpp2", "--action-type", "joint"),
-        ("awomo05", "--action-type", "ee"),
-        ("vpp2", "--env-cfg-type", "other"),
-        ("awomo05", "--env-cfg-type", "other"),
-    ],
+    [("vpp2", "--action-type", "joint"), ("awomo05", "--action-type", "ee"), ("vpp2", "--env-cfg-type", "other"), ("awomo05", "--env-cfg-type", "other")],
 )
-def test_policy_rejects_incompatible_robot_or_action_type(
-    monkeypatch, tmp_path, backend, flag, value
-):
-    from rpent.dashboard.events import NullDashboardEventSink
+def test_policy_rejects_incompatible_robot_or_action_type(monkeypatch, tmp_path, backend, flag, value):
+    from harnessvla.dashboard.dashboard_events import NullDashboardEventSink
 
     def unexpected_start(*args, **kwargs):
         pytest.fail("service started before policy configuration validation")
 
     for name in ("env", "sam3", "model"):
-        monkeypatch.setattr(robot_spec, f"_spawn_{name}_server", unexpected_start)
+        monkeypatch.setattr(robot_spec, runtime_factory_names[name], unexpected_start)
     with pytest.raises(ValueError, match=f"{backend} requires arx_x5"):
-        robot_spec._init_runtime(
-            _args("--am-backend", backend, flag, value),
-            tmp_path,
-            NullDashboardEventSink(),
-            None,
-        )
+        robot_spec.initialize_robot_runtime(_args("--am-backend", backend, flag, value), tmp_path, NullDashboardEventSink(), None)
 
 
 @pytest.mark.parametrize("backend", ["vpp2", "awomo05"])
@@ -944,44 +734,23 @@ def test_model_spawn_owns_process_and_borrows_endpoint(monkeypatch, tmp_path, ba
     monkeypatch.setattr(robot_spec, "ProcessDaemon", Daemon)
     monkeypatch.setattr(am_runtime, "ProcessDaemon", Daemon)
     monkeypatch.setattr(robot_spec, "pick_free_port", lambda: 9205)
-    monkeypatch.setattr(
-        robot_spec, "make_rpc_client", lambda endpoint, **kw: (endpoint, kw)
-    )
+    monkeypatch.setattr(robot_spec, "make_rpc_client", lambda endpoint, **kw: (endpoint, kw))
     config = _args(
-        "--am-backend",
-        backend,
-        "--am-checkpoint",
-        str(tmp_path),
-        "--am-python",
-        sys.executable,
-        "--am-root",
-        str(tmp_path),
-        "--am-cuda-device",
-        "3",
+        "--am-backend", backend, "--am-checkpoint", str(tmp_path), "--am-python", sys.executable, "--am-root", str(tmp_path), "--am-cuda-device", "3"
     )
     options = {"enable_sessions": True} if backend == "awomo05" else {}
-    daemon, rpc = robot_spec._spawn_model_server(config, tmp_path, rpc_options=options)
+    daemon, rpc_client = robot_spec.spawn_model_server(config, tmp_path, rpc_options=options)
     assert daemon and recorded["started"]
-    assert recorded["cmd"][:4] == [
-        sys.executable,
-        "-u",
-        "-m",
-        f"robots.robodojo.{backend}_server",
-    ]
+    assert recorded["cmd"][:4] == [sys.executable, "-u", "-m", f"environments.simulation.robodojo.action_models.{backend}_server"]
     assert "--parent-watch" in recorded["cmd"]
-    assert rpc == ("socket://127.0.0.1:9205", options)
+    assert rpc_client == ("socket://127.0.0.1:9205", options)
     assert recorded["cwd"] == str(tmp_path)
     assert recorded["env_overrides"]["CUDA_VISIBLE_DEVICES"] == "3"
     assert recorded["cmd"][recorded["cmd"].index("--model-path") + 1] == str(tmp_path)
     recorded.clear()
-    config.am_checkpoint = config.am_python = config.am_root = config.am_cuda_device = (
-        None
-    )
+    config.am_checkpoint = config.am_python = config.am_root = config.am_cuda_device = None
     config.am_endpoint = "socket://borrowed:9205"
-    assert robot_spec._spawn_model_server(config, tmp_path, rpc_options=options) == (
-        None,
-        (config.am_endpoint, options),
-    )
+    assert robot_spec.spawn_model_server(config, tmp_path, rpc_options=options) == (None, (config.am_endpoint, options))
     assert not recorded
 
 
@@ -995,10 +764,8 @@ def test_model_spawn_owns_process_and_borrows_endpoint(monkeypatch, tmp_path, ba
         (["--am-backend", "awomo05"], "awomo05"),
     ],
 )
-def test_missing_model_path_fails_before_services_start(
-    monkeypatch, tmp_path, backend_args, backend
-):
-    from rpent.dashboard.events import NullDashboardEventSink
+def test_missing_model_path_fails_before_services_start(monkeypatch, tmp_path, backend_args, backend):
+    from harnessvla.dashboard.dashboard_events import NullDashboardEventSink
 
     monkeypatch.delenv("VPP2_MODEL_PATH", raising=False)
     monkeypatch.delenv("AWOMO05_MODEL_PATH", raising=False)
@@ -1008,50 +775,38 @@ def test_missing_model_path_fails_before_services_start(
         _args("--vla-backend", "unknown")
     robot_spec._validate_args(config)
     for name in ("env", "sam3", "model"):
-        monkeypatch.setattr(
-            robot_spec,
-            f"_spawn_{name}_server",
-            lambda *a, **kw: pytest.fail("service started"),
-        )
+        monkeypatch.setattr(robot_spec, runtime_factory_names[name], lambda *a, **kw: pytest.fail("service started"))
     with pytest.raises(ValueError, match="MODEL_PATH"):
-        robot_spec._init_runtime(config, tmp_path, NullDashboardEventSink(), None)
+        robot_spec.initialize_robot_runtime(config, tmp_path, NullDashboardEventSink(), None)
 
 
-@pytest.mark.parametrize(
-    "backend",
-    ["vpp2", "awomo05"],
-)
-def test_robodojo_backends_start_the_same_shared_services(
-    monkeypatch, tmp_path, backend
-):
+@pytest.mark.parametrize("backend", ["vpp2", "awomo05"])
+def test_robodojo_backends_start_the_same_shared_services(monkeypatch, tmp_path, backend):
     from dataclasses import replace
+    from environments.simulation.robodojo import register_robot_environment as robot_spec
+    from harnessvla.cli import run_dashboard_session as dashboard
+    from harnessvla.cli.run_planner_session import build_argument_parser
+    from harnessvla.dashboard.dashboard_web_server import DashboardServer
 
-    from robots.robodojo import robot_spec
-    from rpent.cli import dashboard
-    from rpent.cli.main import _build_argparser
-    from rpent.dashboard.server import DashboardServer
-
-    parser = _build_argparser()
-    robot_spec._add_cli_args(parser, True)
-    args = parser.parse_args(
-        [
-            "--robot",
-            "robodojo",
-            "--dashboard",
-            "--planner",
-            "api",
-            "--model",
-            "test",
-            "--vla-backend",
-            backend,
-            "--vla-endpoint",
-            "http://policy",
-            "--memory-profile",
-            "local",
-            "--output-dir",
-            str(tmp_path),
-        ]
-    )
+    argument_parser = build_argument_parser()
+    robot_spec.add_robot_arguments(argument_parser, True)
+    args = argument_parser.parse_args([
+        "--robot",
+        "robodojo",
+        "--dashboard",
+        "--planner",
+        "api",
+        "--model",
+        "test",
+        "--vla-backend",
+        backend,
+        "--vla-endpoint",
+        "http://policy",
+        "--memory-profile",
+        "local",
+        "--output-dir",
+        str(tmp_path),
+    ])
     started = []
 
     def init_runtime(args, output_dir, state, components):
@@ -1059,14 +814,11 @@ def test_robodojo_backends_start_the_same_shared_services(
         return [], {}
 
     def start(server):
-        assert {
-            component["name"]
-            for component in server._state.dashboard_spec["runtime_components"]
-        } == {"env", "vla", "sam3"}
+        assert {component["name"] for component in server._state.dashboard_spec["runtime_components"]} == {"env", "vla", "sam3"}
         server._state.request_shutdown()
         return "http://127.0.0.1:12345"
 
     monkeypatch.setattr(DashboardServer, "start", start)
     spec = replace(robot_spec.get_robot_spec(), init_runtime=init_runtime)
-    assert dashboard.run_dashboard_session(args, spec, parser=parser) == 0
+    assert dashboard.run_dashboard_session(args, spec, parser=argument_parser) == 0
     assert started == [{"vla", "sam3"}]

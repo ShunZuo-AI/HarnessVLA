@@ -1,30 +1,19 @@
 # Copyright 2026 The RPent Authors.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     https://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
-"""Model-selected RoboCasa corpora across shared memory preparation."""
+"""验证动作模型与经验库版本的匹配。
+
+Model-selected RoboCasa corpora across shared memory preparation."""
 
 from argparse import Namespace
 from types import SimpleNamespace
 from unittest.mock import Mock
-
 import huggingface_hub
 import pytest
-
-from robots.robocasa import memory
-from robots.robocasa.robot_spec import get_robot_spec
-from rpent.dashboard.events import NullDashboardEventSink
-from rpent.memory.loading import prepare_run_memory
+from environments.simulation.robocasa.register_robot_environment import get_robot_spec
+from environments.simulation.robocasa.task_memory import prepare_task_memory as memory
+from harnessvla.dashboard.dashboard_events import NullDashboardEventSink
+from harnessvla.memory.prepare_run_memory import prepare_run_memory
 
 
 @pytest.mark.parametrize(
@@ -51,7 +40,7 @@ def test_codex_default_model(monkeypatch):
 
 @pytest.fixture
 def hub(monkeypatch, make_corpus, tmp_path):
-    monkeypatch.delenv("RPENT_MEMORY_HF_REPO", raising=False)
+    monkeypatch.delenv("HARNESSVLA_MEMORY_HF_REPO", raising=False)
     state = SimpleNamespace(commit="a" * 40)
 
     def download(**kwargs):
@@ -69,9 +58,7 @@ def test_download_isolates_models_repositories_and_commits(tmp_path, hub, monkey
     state, sync = hub
 
     def run(version=memory.GPT5, **kwargs):
-        return memory.sync_version(
-            version=version, cache_dir=tmp_path / "copies", **kwargs
-        )
+        return memory.sync_version(version=version, cache_dir=tmp_path / "copies", **kwargs)
 
     first = run()
     second = run(memory.ASTRA)
@@ -81,7 +68,7 @@ def test_download_isolates_models_repositories_and_commits(tmp_path, hub, monkey
     state.commit = "b" * 40
     third = run()
     assert third != first
-    monkeypatch.setenv("RPENT_MEMORY_HF_REPO", "owner/custom")
+    monkeypatch.setenv("HARNESSVLA_MEMORY_HF_REPO", "owner/custom")
     assert run() != third
     assert sync.call_args.kwargs["repo_id"] == "owner/custom"
     run(repo_id="owner/explicit@release/v2")
@@ -123,12 +110,12 @@ def args_for(tmp_path, **overrides):
 
 
 def test_shared_preparation_binds_runtime_prompts_and_tools(tmp_path, monkeypatch, hub):
-    monkeypatch.setenv("RPENT_REPO_ROOT", str(tmp_path))
-    spec = get_robot_spec()
+    monkeypatch.setenv("HARNESSVLA_REPO_ROOT", str(tmp_path))
+    robot_spec = get_robot_spec()
     args = args_for(tmp_path, model=None)
     monkeypatch.setenv("CODEX_MODEL", "gpt-6-astra")
-    config = spec.parse_config(args)
-    prepare_run_memory(args, spec, config)
+    config = robot_spec.parse_config(args)
+    prepare_run_memory(args, robot_spec, config)
     assert args.model == "gpt-6-astra"
     assert args.memory_dir == config.prompt_vars["memory_dir"]
     assert config.prompt_vars["memory_version"] == memory.ASTRA
@@ -141,14 +128,8 @@ def test_shared_preparation_binds_runtime_prompts_and_tools(tmp_path, monkeypatc
 
 @pytest.mark.parametrize("explore", [False, True])
 def test_local_and_exploration_do_not_download(tmp_path, monkeypatch, explore):
-    args = args_for(
-        tmp_path, explore=explore, memory_profile="local", memory_dir=tmp_path
-    )
-    config = (
-        get_robot_spec().parse_config(args)
-        if not explore
-        else SimpleNamespace(prompt_vars={"memory_dir": str(tmp_path)})
-    )
+    args = args_for(tmp_path, explore=explore, memory_profile="local", memory_dir=tmp_path)
+    config = get_robot_spec().parse_config(args) if not explore else SimpleNamespace(prompt_vars={"memory_dir": str(tmp_path)})
     sync = Mock()
     monkeypatch.setattr(memory, "sync_version", sync)
     memory.prepare_memory(args, config)
@@ -158,15 +139,13 @@ def test_local_and_exploration_do_not_download(tmp_path, monkeypatch, explore):
 
 @pytest.mark.parametrize("profile,explore", [("local", False), (None, True)])
 def test_hf_selectors_reject_local_modes(tmp_path, profile, explore):
-    args = args_for(
-        tmp_path, memory_profile=profile, explore=explore, memory_version=memory.ASTRA
-    )
+    args = args_for(tmp_path, memory_profile=profile, explore=explore, memory_version=memory.ASTRA)
     with pytest.raises(ValueError, match="requires --memory-profile hf"):
         memory.validate_options(args)
 
 
 def test_dashboard_shared_vla_defers_hf_selection(tmp_path, monkeypatch):
-    from robots.robocasa import robot_spec
+    from environments.simulation.robocasa import register_robot_environment as robot_spec
 
     args = args_for(tmp_path, task_name=None)
     spawn = Mock(return_value=(None, object()))
@@ -179,34 +158,24 @@ def test_dashboard_shared_vla_defers_hf_selection(tmp_path, monkeypatch):
 def test_dashboard_uses_each_claimed_model(tmp_path, monkeypatch, hub):
     from dataclasses import replace
     from pathlib import Path
+    from harnessvla.cli import run_dashboard_session as dashboard
+    from harnessvla.dashboard.dashboard_runtime_state import ClaimedTask
 
-    from rpent.cli import dashboard
-    from rpent.dashboard.state import ClaimedTask
-
-    monkeypatch.setenv("RPENT_REPO_ROOT", str(tmp_path))
+    monkeypatch.setenv("HARNESSVLA_REPO_ROOT", str(tmp_path))
     args = args_for(tmp_path, model="gpt-5.5", task_name=None)
     args.verbose = False
-    spec = get_robot_spec()
+    robot_spec = get_robot_spec()
 
     def init_runtime(task_args, *unused):
         assert task_args.model == "gpt-6-astra"
         assert Path(task_args.memory_dir).name == memory.ASTRA
         raise RuntimeError("verified selected corpus before task services")
 
-    error = dashboard._run_dashboard_task(
+    error = dashboard.run_dashboard_task(
         args=args,
-        robot_spec=replace(spec, init_runtime=init_runtime),
+        robot_spec=replace(robot_spec, init_runtime=init_runtime),
         state=SimpleNamespace(task_replacement_requested=False),
-        claimed=ClaimedTask(
-            number=1,
-            request={
-                "model": "gpt-6-astra",
-                "task_name": "OpenDrawer",
-                "split": "target",
-                "seed": 1,
-            },
-            output_dir=tmp_path / "run",
-        ),
+        claimed=ClaimedTask(number=1, request={"model": "gpt-6-astra", "task_name": "OpenDrawer", "split": "target", "seed": 1}, output_dir=tmp_path / "run"),
         shared_runtime_kwargs={},
         unique_components={"env"},
         session_root=tmp_path,

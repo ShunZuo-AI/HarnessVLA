@@ -1,30 +1,19 @@
 # Copyright 2026 The RPent Authors.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     https://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
-"""Offline attended exploration: real toolkit, logger and memory, fake hardware."""
+"""验证探索尝试的重置和结果记录。
+
+Offline attended exploration: real toolkit, logger and memory, fake hardware."""
 
 import argparse
 import json
 from pathlib import Path
-
 import numpy as np
 import pytest
-
-from robots.dual_franka import robot_spec
-from robots.dual_franka.toolkit import DualFrankaToolkit
-from rpent.dashboard.events import NullDashboardEventSink
-from rpent.memory import MemoryManager
+from environments.real_world.dual_franka import register_robot_environment as robot_spec
+from environments.real_world.dual_franka.planner_tools.planner_tool_registration import DualFrankaToolkit
+from harnessvla.dashboard.dashboard_events import NullDashboardEventSink
+from harnessvla.memory import MemoryManager
 
 
 class FakeEnv:
@@ -52,26 +41,23 @@ class FakeEnv:
         }
 
     def get_robot_state(self):
-        return {
-            "left_arm": {"tcp_pose": [0.5, 0, 0.5, 0, 0, 0, 1]},
-            "right_arm": {"tcp_pose": [0.5, 0, 0.5, 0, 0, 0, 1]},
-        }
+        return {"left_arm": {"tcp_pose": [0.5, 0, 0.5, 0, 0, 0, 1]}, "right_arm": {"tcp_pose": [0.5, 0, 0.5, 0, 0, 0, 1]}}
 
     def get_camera_meta(self):
         return {"cameras": {}}
 
-    def move_delta(self, arm, delta):
+    def move_arm_by_xyz_offset(self, arm, delta):
         self.moves.append((arm, list(delta)))
         return {"ok": True}
 
 
 @pytest.fixture
 def setup(tmp_path, monkeypatch, dual_franka_robot_config):
-    from rpent.utils import logging
+    from harnessvla.utils import run_logging as logging
 
     monkeypatch.setattr(logging, "_output_dir", tmp_path)
-    monkeypatch.setattr("robots.dual_franka.toolkit.get_output_dir", lambda: tmp_path)
-    from robots.franka.runtime_config import set_robot_config_path
+    monkeypatch.setattr("environments.real_world.dual_franka.planner_tools.planner_tool_registration.get_output_dir", lambda: tmp_path)
+    from environments.real_world.franka.robot_connection_and_control.load_robot_settings import set_robot_config_path
 
     set_robot_config_path(dual_franka_robot_config)
     env = FakeEnv()
@@ -79,11 +65,7 @@ def setup(tmp_path, monkeypatch, dual_franka_robot_config):
     toolkit = DualFrankaToolkit(
         runtime_kwargs={"env": env, "model": None, "task_description": "test"},
         dashboard_events=NullDashboardEventSink(),
-        memory=MemoryManager(
-            tmp_path / "memory",
-            memory_access="inbox_write",
-            inbox_cell_tag="dual_franka_t0",
-        ),
+        memory=MemoryManager(tmp_path / "memory", memory_access="inbox_write", inbox_cell_tag="dual_franka_t0"),
         mode="exploration",
         attempts_per_session=2,
         state_output_dir=tmp_path / "sessions" / "session_001",
@@ -106,13 +88,11 @@ def verdict(t, replies, answer):
     return call(t, "request_operator_verdict")
 
 
-def test_failed_attempt_reset_success_preserves_logs_and_exports_only_winner(
-    setup, tmp_path
-):
-    t, env, replies = setup
-    assert env.resets == 0
+def test_failed_attempt_reset_success_preserves_logs_and_exports_only_winner(setup, tmp_path):
+    t, environment, replies = setup
+    assert environment.resets == 0
     assert "error" in call(t, "move_delta", arm="left", delta_xyz=[0.01, 0, 0])
-    assert not env.moves
+    assert not environment.moves
     assert reset(t, replies)["exploration"]["attempt"] == 1
     call(t, "move_delta", arm="left", delta_xyz=[0.01, 0, 0])
     assert verdict(t, replies, "failure slipped")["status"] == "failure"
@@ -154,91 +134,74 @@ def test_old_verdict_clears_on_continue_and_motion(setup):
 
 @pytest.mark.parametrize("failure", ["return", "exception", "camera"])
 def test_reset_failure_never_advances_attempt_or_allows_motion(setup, failure):
-    t, env, replies = setup
+    t, environment, replies = setup
     if failure == "return":
-        env.reset_result = {"ok": False}
+        environment.reset_result = {"ok": False}
     elif failure == "exception":
 
         def fail():
             raise RuntimeError("reset failed")
 
-        env.reset = fail
+        environment.reset = fail
     else:
-        env.fail_observation = True
+        environment.fail_observation = True
     assert "error" in reset(t, replies)
     assert t._attempt == 0 and not t._scene_ready and not t.solved()
     call(t, "move_delta", arm="left", delta_xyz=[0.01, 0, 0])
-    assert not env.moves
+    assert not environment.moves
 
 
 def test_operator_abort_allows_finish_even_with_budget_and_never_succeeds(setup):
-    t, env, replies = setup
+    t, environment, replies = setup
     replies.append("abort")
     call(t, "request_scene_reset", reason="initial")
-    result = call(t, "finish", status="success", summary="stop")
-    assert result["_finish"] and result["operator_aborted"]
-    assert result["status"] == "failure" and not t.solved() and env.resets == 0
+    rpc_response = call(t, "finish", status="success", summary="stop")
+    assert rpc_response["_finish"] and rpc_response["operator_aborted"]
+    assert rpc_response["status"] == "failure" and not t.solved() and environment.resets == 0
 
 
 def test_budget_and_old_perception_boundary(setup):
-    t, env, replies = setup
+    t, environment, replies = setup
     reset(t, replies)
     old = t.state.latest_step
     reset(t, replies)
     assert "error" in call(t, "back_project", camera="d455", row=1, col=1, step=old)
     assert "error" in call(t, "request_scene_reset", reason="third")
-    assert env.resets == 2
+    assert environment.resets == 2
 
 
-def test_explore_prompt_and_factory_use_local_layered_memory(
-    tmp_path, dual_franka_robot_config
-):
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--explore", action="store_true")
-    parser.add_argument("--memory-dir")
-    parser.add_argument("--memory-profile", default=None)
-    parser.add_argument("--output-dir")
-    robot_spec.get_robot_spec().add_cli_args(parser, False)
-    args = parser.parse_args(
-        [
-            "--explore",
-            "--memory-dir",
-            str(tmp_path / "memory"),
-            "--output-dir",
-            str(tmp_path),
-            "--robot-config",
-            str(dual_franka_robot_config),
-        ]
-    )
-    config = robot_spec.get_robot_spec().parse_config(args)
-    prompt = robot_spec.get_robot_spec().prompts.render(
-        "system", variables={**config.prompt_vars, "output_dir": tmp_path}
-    )
+def test_explore_prompt_and_factory_use_local_layered_memory(tmp_path, dual_franka_robot_config):
+    argument_parser = argparse.ArgumentParser()
+    argument_parser.add_argument("--explore", action="store_true")
+    argument_parser.add_argument("--memory-dir")
+    argument_parser.add_argument("--memory-profile", default=None)
+    argument_parser.add_argument("--output-dir")
+    robot_spec.get_robot_spec().add_cli_args(argument_parser, False)
+    command_line_options = argument_parser.parse_args([
+        "--explore",
+        "--memory-dir",
+        str(tmp_path / "memory"),
+        "--output-dir",
+        str(tmp_path),
+        "--robot-config",
+        str(dual_franka_robot_config),
+    ])
+    config = robot_spec.get_robot_spec().parse_config(command_line_options)
+    prompt = robot_spec.get_robot_spec().prompts.render("system", variables={**config.prompt_vars, "output_dir": tmp_path})
     assert "request_scene_reset" in prompt and "request_operator_verdict" in prompt
-    assert (
-        "scope: global" in prompt
-        and "scope: task-family" in prompt
-        and "task-specific" in prompt
-    )
+    assert "scope: global" in prompt and "scope: task-family" in prompt and "task-specific" in prompt
     assert "{{" not in prompt and "libero_terminated" not in prompt
-    t = robot_spec.get_toolkit(
+    toolkit = robot_spec.get_toolkit(
         runtime_kwargs={"env": FakeEnv(), "model": None, "task_description": "test"},
         dashboard_events=NullDashboardEventSink(),
         config=config,
         mode="exploration",
         state_output_dir=tmp_path / "session",
     )
-    assert t.memory.root == tmp_path / "memory"
-    rejected = call(
-        t, "write_text_file", path=str(tmp_path / "memory/global/no.md"), content="no"
-    )
+    assert toolkit.memory.root == tmp_path / "memory"
+    rejected = call(toolkit, "write_text_file", path=str(tmp_path / "memory/global/no.md"), content="no")
     assert "error" in rejected
-    accepted = call(
-        t,
-        "write_text_file",
-        path=str(tmp_path / "memory/_internal/inbox/dual_franka_t0/wip/notes.md"),
-        content="evidence",
-    )
+    accepted = call(toolkit, "write_text_file", path=str(tmp_path / "memory/_internal/inbox/dual_franka_t0/wip/notes.md"), content="evidence")
     assert "error" not in accepted
 
 
@@ -275,9 +238,7 @@ evidence:
 ---
 Winning technique and failure evidence.
 """)
-    result = t.memory.merge_memory(
-        cell_tag="dual_franka_t0", run_state_dir=tmp_path, solved=t.solved()
-    )
+    result = t.memory.merge_memory(cell_tag="dual_franka_t0", run_state_dir=tmp_path, solved=t.solved())
     assert result["global"] == result["task-family"] == result["task"] == 1
     assert not t.memory.validate()
     assert (t.memory.root / "MEMORY.md").exists()
@@ -285,14 +246,11 @@ Winning technique and failure evidence.
 
 
 @pytest.mark.parametrize("interactive", [False, True])
-def test_cli_two_sessions_operator_feedback_and_memory_pipeline(
-    tmp_path, monkeypatch, interactive, dual_franka_robot_config
-):
+def test_cli_two_sessions_operator_feedback_and_memory_pipeline(tmp_path, monkeypatch, interactive, dual_franka_robot_config):
     import sys
     from dataclasses import replace
     from types import SimpleNamespace
-
-    from rpent.cli import main as cli
+    from harnessvla.cli import run_planner_session as cli
 
     env = FakeEnv()
     runtimes = []
@@ -322,12 +280,8 @@ def test_cli_two_sessions_operator_feedback_and_memory_pipeline(
                 assert "task_name:" in user_message
                 assert "Original operator task instruction:" in user_message
             assert not toolkit._scene_ready
-            assert "error" not in call(
-                toolkit, "request_scene_reset", reason="new attempt"
-            )
-            call(
-                toolkit, "move_delta", arm="left", delta_xyz=[self.number * 0.01, 0, 0]
-            )
+            assert "error" not in call(toolkit, "request_scene_reset", reason="new attempt")
+            call(toolkit, "move_delta", arm="left", delta_xyz=[self.number * 0.01, 0, 0])
             call(toolkit, "request_operator_verdict")
             if self.number == 2:
                 inbox = toolkit.memory.root / "_internal/inbox/dual_franka_t0"
@@ -348,32 +302,24 @@ evidence:
 Observed success in session 2.
 """,
                 )
-            finish = call(
-                toolkit, "finish", status="success", summary="attempt completed"
-            )
+            finish = call(toolkit, "finish", status="success", summary="attempt completed")
             assert finish["_finish"]
-            return SimpleNamespace(
-                finish_result=finish, messages=[], stats={}, error=None
-            )
+            return SimpleNamespace(finish_result=finish, messages=[], stats={}, error=None)
 
     def init_runtime(*args):
         runtimes.append(args)
-        return [], {
-            "env": env,
-            "model": None,
-            "task_description": "test",
-        }
+        return [], {"env": env, "model": None, "task_description": "test"}
 
     spec = replace(robot_spec.get_robot_spec(), init_runtime=init_runtime)
     monkeypatch.setattr(cli, "get_robot_spec", lambda name: spec)
     monkeypatch.setattr(cli, "build_planner", Planner)
-    monkeypatch.setattr("rpent.tools.human_in_the_loop.HumanInTheLoopInput", Operator)
+    monkeypatch.setattr("harnessvla.tools.human_in_the_loop.HumanInTheLoopInput", Operator)
     monkeypatch.setattr(sys, "stdin", SimpleNamespace(isatty=lambda: True))
     monkeypatch.setattr(
         sys,
         "argv",
         [
-            "rpent",
+            "harnessvla",
             "--robot",
             "dual_franka",
             "--explore",
@@ -393,28 +339,19 @@ Observed success in session 2.
     )
     assert cli.main() == 0
     assert len(planners) == 2 and len(runtimes) == 1 and env.resets == 2
-    traces = [
-        json.loads((tmp_path / f"run/sessions/session_{i:03d}/states.json").read_text())
-        for i in (1, 2)
-    ]
+    traces = [json.loads((tmp_path / f"run/sessions/session_{i:03d}/states.json").read_text()) for i in (1, 2)]
     for trace in traces:
-        assert any(
-            r.get("command", {}).get("action") == "move_delta" for r in trace["steps"]
-        )
+        assert any(r.get("command", {}).get("action") == "move_delta" for r in trace["steps"])
     recipe = (tmp_path / "run/dual_franka_t0_recipe.jsonl").read_text()
     assert "0.02" in recipe and "0.01" not in recipe
-    audit = json.loads(
-        (tmp_path / "memory/task-specific/dual_franka_t0.json").read_text()
-    )
-    assert (
-        "session_002" in audit["state_trace"] and audit["success_source"] == "operator"
-    )
+    audit = json.loads((tmp_path / "memory/task-specific/dual_franka_t0.json").read_text())
+    assert "session_002" in audit["state_trace"] and audit["success_source"] == "operator"
     assert (tmp_path / "memory/global/cli.md").exists()
     assert (tmp_path / "memory/MEMORY.md").exists()
 
 
 def test_env_client_explore_attachment_does_not_reset():
-    from robots.dual_franka.env_client import DualFrankaEnvClient
+    from environments.real_world.dual_franka.robot_connection_and_control.robot_command_client import DualFrankaEnvClient
 
     class Rpc:
         calls = []
@@ -423,38 +360,31 @@ def test_env_client_explore_attachment_does_not_reset():
             self.calls.append(name)
             return {"ok": True, "explicit_reset_only": True}
 
-    rpc = Rpc()
-    DualFrankaEnvClient(rpc, reset_on_connect=False)
-    assert rpc.calls == ["env.get_env_meta"]
+    rpc_client = Rpc()
+    DualFrankaEnvClient(rpc_client, reset_on_connect=False)
+    assert rpc_client.calls == ["env.get_env_meta"]
 
 
 @pytest.mark.parametrize("dashboard", [False, True])
-def test_invalid_operator_transport_rejected_before_runtime(
-    monkeypatch, capsys, dashboard
-):
+def test_invalid_operator_transport_rejected_before_runtime(monkeypatch, capsys, dashboard):
     import sys
     from types import SimpleNamespace
-
-    from rpent.cli import main as cli
+    from harnessvla.cli import run_planner_session as cli
 
     monkeypatch.setattr(sys, "stdin", SimpleNamespace(isatty=lambda: dashboard))
-    argv = ["rpent", "--robot", "dual_franka", "--explore"]
+    argv = ["harnessvla", "--robot", "dual_franka", "--explore"]
     if dashboard:
         argv.extend(["--dashboard", "--interactive"])
     monkeypatch.setattr(sys, "argv", argv)
-    monkeypatch.setattr(
-        cli, "build_planner", lambda *a, **k: pytest.fail("planner should not start")
-    )
+    monkeypatch.setattr(cli, "build_planner", lambda *a, **k: pytest.fail("planner should not start"))
     with pytest.raises(SystemExit) as exc:
         cli.main()
     assert exc.value.code == 2
-    assert (
-        "cannot be used together" if dashboard else "TTY"
-    ) in capsys.readouterr().err
+    assert ("cannot be used together" if dashboard else "TTY") in capsys.readouterr().err
 
 
 def test_explore_rejects_old_external_env_without_reset_contract():
-    from robots.dual_franka.env_client import DualFrankaEnvClient
+    from environments.real_world.dual_franka.robot_connection_and_control.robot_command_client import DualFrankaEnvClient
 
     class OldRpc:
         calls = []
@@ -463,10 +393,10 @@ def test_explore_rejects_old_external_env_without_reset_contract():
             self.calls.append(name)
             return {"ok": True}
 
-    rpc = OldRpc()
+    rpc_client = OldRpc()
     with pytest.raises(RuntimeError, match="explicit_reset_only"):
-        DualFrankaEnvClient(rpc, reset_on_connect=False)
-    assert rpc.calls == ["env.get_env_meta"]
+        DualFrankaEnvClient(rpc_client, reset_on_connect=False)
+    assert rpc_client.calls == ["env.get_env_meta"]
 
 
 @pytest.mark.parametrize(
@@ -479,12 +409,10 @@ def test_explore_rejects_old_external_env_without_reset_contract():
     ],
 )
 def test_pr176_added_motion_tools_share_explore_guards(setup, tool, arguments):
-    t, env, replies = setup
+    t, environment, replies = setup
     executed = []
-    t._primitives._run_named_vla_skill = lambda **kwargs: (
-        executed.append(kwargs) or {"ok": True}
-    )
-    env.recover_joint_posture = lambda **kwargs: executed.append(kwargs) or {"ok": True}
+    t._primitives.run_named_vla_skill = lambda **kwargs: executed.append(kwargs) or {"ok": True}
+    environment.recover_joint_posture = lambda **kwargs: executed.append(kwargs) or {"ok": True}
     assert tool in t._tools
     assert "error" in call(t, tool, **arguments)
     assert not executed
@@ -497,37 +425,32 @@ def test_pr176_added_motion_tools_share_explore_guards(setup, tool, arguments):
 
 def test_setup_describes_operator_reset_in_exploration(setup):
     t, _, _ = setup
-    result = call(t, "describe_dual_franka_setup")
-    assert result["phase"] == "exploration"
-    assert "No automatic reset" in result["reset_policy"]
-    assert "recover_joint_posture" in result["available_primitives"]
-    assert "vla_handoff" in result["available_primitives"]
+    rpc_response = call(t, "describe_dual_franka_setup")
+    assert rpc_response["phase"] == "exploration"
+    assert "No automatic reset" in rpc_response["reset_policy"]
+    assert "recover_joint_posture" in rpc_response["available_primitives"]
+    assert "vla_handoff" in rpc_response["available_primitives"]
 
 
 def test_direct_success_stops_active_tool_and_records_memory(setup, tmp_path):
     import threading
+    from harnessvla.tools.schedule_planner_tools import ToolCancelled
 
-    from rpent.tools.toolkit import ToolCancelled
-
-    t, env, replies = setup
+    t, environment, replies = setup
     assert not t.request_direct_verdict("success")
     reset(t, replies)
     entered, release = threading.Event(), threading.Event()
     results = []
 
     def active_motion(**kwargs):
-        env.moves.append(("right", [0.01, 0, 0]))
+        environment.moves.append(("right", [0.01, 0, 0]))
         entered.set()
         assert release.wait(2)
         t.raise_if_cancelled()
         pytest.fail("motion must not continue after success")
 
     t.add_tool(t._tools["move_delta"].with_handler(active_motion), replace=True)
-    worker = threading.Thread(
-        target=lambda: results.append(
-            call(t, "move_delta", arm="right", delta_xyz=[0.01, 0, 0])
-        )
-    )
+    worker = threading.Thread(target=lambda: results.append(call(t, "move_delta", arm="right", delta_xyz=[0.01, 0, 0])))
     worker.start()
     assert entered.wait(2)
     assert t.request_direct_verdict("success")
@@ -541,25 +464,21 @@ def test_direct_success_stops_active_tool_and_records_memory(setup, tmp_path):
         t.raise_if_cancelled()
     result = t.finalize_direct_verdict()
     assert result["status"] == "success" and t.solved()
-    assert env.resets == 1 and len(env.moves) == 1
+    assert environment.resets == 1 and len(environment.moves) == 1
     assert t.state.latest_record().command["action"] == "observe_for_verdict"
     t.write_recipe("dual_franka_t0")
-    merged = t.memory.merge_memory(
-        cell_tag="dual_franka_t0", run_state_dir=tmp_path, solved=True
-    )
+    merged = t.memory.merge_memory(cell_tag="dual_franka_t0", run_state_dir=tmp_path, solved=True)
     assert merged["task"] == 1
-    audit = json.loads(
-        (tmp_path / "memory/task-specific/dual_franka_t0.json").read_text()
-    )
+    audit = json.loads((tmp_path / "memory/task-specific/dual_franka_t0.json").read_text())
     assert audit["success_source"] == "operator"
     assert len(audit["command_sequence"]) == 1
 
 
 def test_direct_success_with_failed_observation_does_not_publish(setup):
-    t, env, replies = setup
+    t, environment, replies = setup
     reset(t, replies)
     assert t.request_direct_verdict("success")
-    env.fail_observation = True
+    environment.fail_observation = True
     with pytest.raises(RuntimeError, match="camera offline"):
         t.finalize_direct_verdict()
     assert not t.solved()
@@ -571,19 +490,12 @@ def test_direct_success_with_failed_observation_does_not_publish(setup):
 @pytest.mark.parametrize("planner_error", [None, "planner transport failed"])
 @pytest.mark.parametrize("auto_merge", [True, False])
 def test_cli_direct_verdict_finalizes_and_merges_only_without_errors(
-    tmp_path,
-    monkeypatch,
-    dual_franka_robot_config,
-    verdict,
-    planner_error,
-    robot_name,
-    auto_merge,
+    tmp_path, monkeypatch, dual_franka_robot_config, verdict, planner_error, robot_name, auto_merge
 ):
     import sys
     from dataclasses import replace
     from types import SimpleNamespace
-
-    from rpent.cli import main as cli
+    from harnessvla.cli import run_planner_session as cli
 
     env = FakeEnv()
     handlers = {}
@@ -608,35 +520,19 @@ def test_cli_direct_verdict_finalizes_and_merges_only_without_errors(
             )
             assert handlers["line"]("/" + verdict)
             assert input_queue.get(timeout=1) is None
-            return SimpleNamespace(
-                finish_result=None, messages=[], stats={}, error=planner_error
-            )
+            return SimpleNamespace(finish_result=None, messages=[], stats={}, error=planner_error)
 
-    spec = replace(
-        robot_spec.get_robot_spec(),
-        init_runtime=lambda *args: (
-            [],
-            {
-                "env": env,
-                "model": None,
-                "task_description": "test",
-            },
-        ),
-    )
+    spec = replace(robot_spec.get_robot_spec(), init_runtime=lambda *args: ([], {"env": env, "model": None, "task_description": "test"}))
     monkeypatch.setattr(cli, "get_robot_spec", lambda name: spec)
     original_toolkit_factory = cli.get_toolkit
-    monkeypatch.setattr(
-        cli,
-        "get_toolkit",
-        lambda name, **kwargs: original_toolkit_factory("dual_franka", **kwargs),
-    )
+    monkeypatch.setattr(cli, "get_toolkit", lambda name, **kwargs: original_toolkit_factory("dual_franka", **kwargs))
     monkeypatch.setattr(cli, "build_planner", lambda *args, **kwargs: Planner())
     monkeypatch.setattr(sys, "stdin", SimpleNamespace(isatty=lambda: True))
     monkeypatch.setattr(
         sys,
         "argv",
         [
-            "rpent",
+            "harnessvla",
             "--robot",
             robot_name,
             "--planner",
@@ -653,47 +549,39 @@ def test_cli_direct_verdict_finalizes_and_merges_only_without_errors(
         ],
     )
     assert cli.main() == (1 if planner_error else 0)
-    assert (tmp_path / "memory/task-specific/dual_franka_t0.json").is_file() == (
-        auto_merge and verdict == "success" and planner_error is None
-    )
-    assert (
-        tmp_path / "memory/task-specific/dual_franka_t0_recipe.jsonl"
-    ).is_file() == (auto_merge and verdict == "success" and planner_error is None)
-    assert (tmp_path / "memory/global/lesson.md").is_file() == (
-        auto_merge and verdict != "abort" and planner_error is None
-    )
-    events = json.loads(
-        (tmp_path / "run/sessions/session_001/operator_events.json").read_text()
-    )
+    assert (tmp_path / "memory/task-specific/dual_franka_t0.json").is_file() == (auto_merge and verdict == "success" and planner_error is None)
+    assert (tmp_path / "memory/task-specific/dual_franka_t0_recipe.jsonl").is_file() == (auto_merge and verdict == "success" and planner_error is None)
+    assert (tmp_path / "memory/global/lesson.md").is_file() == (auto_merge and verdict != "abort" and planner_error is None)
+    events = json.loads((tmp_path / "run/sessions/session_001/operator_events.json").read_text())
     assert events[-1]["status"] == ("failure" if verdict == "abort" else verdict)
     assert events[-1]["operator_finished"] is True
 
 
 def test_direct_failure_ends_without_success_memory_even_before_reset(setup):
-    t, env, _ = setup
+    t, environment, _ = setup
     assert t.request_direct_verdict("failure")
     assert t.request_direct_verdict("failure")
     assert not t.request_direct_verdict("success")
     assert call(t, "request_scene_reset", reason="late reset")["motion_refused"]
     result = t.finalize_direct_verdict()
     assert result["status"] == "failure" and result["operator_finished"]
-    assert not t.solved() and env.resets == 0
+    assert not t.solved() and environment.resets == 0
     assert t.write_recipe("dual_franka_t0") is None
 
 
 def test_direct_abort_exits_even_when_camera_is_unavailable(setup):
-    t, env, _ = setup
-    env.fail_observation = True
+    t, environment, _ = setup
+    environment.fail_observation = True
     assert t.request_direct_verdict("abort")
     result = t.finalize_direct_verdict()
     assert result["operator_aborted"] and result["operator_finished"]
     assert result["operator_verdict"] == "abort"
-    assert not t.solved() and env.resets == 0
+    assert not t.solved() and environment.resets == 0
     assert t.write_recipe("dual_franka_t0") is None
 
 
 def test_explore_task_is_only_in_user_prompt():
-    from robots.dual_franka import prompt_bundle
+    from environments.real_world.dual_franka.planner_prompts import build_planner_prompts as prompt_bundle
 
     variables = {"mode": "explore"}
     system = prompt_bundle.system_prompt(variables)

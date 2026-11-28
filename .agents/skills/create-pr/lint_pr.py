@@ -1,38 +1,11 @@
 #!/usr/bin/env python3
 # Copyright 2026 The RPent Authors.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     https://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
-"""Lint an RPent pull-request title and body against CONTRIBUTING.md.
-
-Checks the Conventional Commits title format and the
-`.github/PULL_REQUEST_TEMPLATE.md` section structure (`Description`, `Testing`,
-`Manual verification`, `Checklist`), and catches common Markdown rendering
-defects: bodies pasted with a uniform leading indent, tables whose rows and
-header disagree on indentation, missing or empty template sections, and
-checklists with nothing ticked.
-
-Subcommands::
-
-    lint      --pr N | --title T [--body-file F]   check a PR or a draft
-    fix       --pr N | --body-file F               emit a de-indented body
-    template                                       print a clean skeleton
-
-Exit code is 1 when any ERROR is reported, 0 otherwise (warnings pass).
-"""
+# 检查 PR 标题、正文是否符合项目提交规则。
+"""检查 PR 标题和正文是否符合贡献规范。"""
 
 from __future__ import annotations
-
 import argparse
 import json
 import re
@@ -42,66 +15,29 @@ import textwrap
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
-ALLOWED_TYPES = (
-    "feat",
-    "fix",
-    "docs",
-    "style",
-    "refactor",
-    "test",
-    "chore",
-    "perf",
-    "build",
-    "ci",
-    "revert",
-)
+allowed_types = ("feat", "fix", "docs", "style", "refactor", "test", "chore", "perf", "build", "ci", "revert")
 
-TITLE_RE = re.compile(
-    r"^(?P<type>[a-zA-Z]+)(?:\((?P<scope>[^)]*)\))?(?P<bang>!?): (?P<desc>.+)$"
-)
+title_re = re.compile(r"^(?P<type>[a-zA-Z]+)(?:\((?P<scope>[^)]*)\))?(?P<bang>!?): (?P<desc>.+)$")
 
-VAGUE_SCOPES = {
-    "new",
-    "update",
-    "updates",
-    "change",
-    "changes",
-    "misc",
-    "various",
-    "code",
-    "main",
-    "all",
-    "general",
-    "tmp",
-    "temp",
-    "wip",
-    "pr",
-}
+vague_scopes = {"new", "update", "updates", "change", "changes", "misc", "various", "code", "main", "all", "general", "tmp", "temp", "wip", "pr"}
 
-# Section headings of RPent's .github/PULL_REQUEST_TEMPLATE.md, in order.
-TEMPLATE_SECTIONS = (
-    ("Description", True),
-    ("Testing", False),
-    ("Manual verification", False),
-    ("Checklist", True),
-)
+# Section headings of HarnessVLA's .github/PULL_REQUEST_TEMPLATE.md, in order.
+template_sections = (("Description", True), ("Testing", False), ("Manual verification", False), ("Checklist", True))
 
-TITLE_DESC_MAX = 72
-SCOPE_RE = re.compile(r"^[a-z0-9_-]+$")
-NON_ASCII_RE = re.compile(r"[^\x20-\x7e]")
-DESCRIPTION_MAX_WORDS = 250
+title_desc_max = 72
+scope_re = re.compile(r"^[a-z0-9_-]+$")
+non_ascii_re = re.compile(r"[^\x20-\x7e]")
+description_max_words = 250
 
-COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
-HEADING_RE = re.compile(
-    r"^(?P<indent>[ \t]*)(?P<hashes>#{1,6})\s+(?P<text>.*?)\s*:?\s*$"
-)
-FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
-CHECKED_RE = re.compile(r"^\s*[-*]\s*\[[xX]\]")
-UNCHECKED_RE = re.compile(r"^\s*[-*]\s*\[\s*\]")
-LIST_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
-ISSUE_SUFFIX_RE = re.compile(r"\(#\d+\)\s*$")
+comment_re = re.compile(r"<!--.*?-->", re.DOTALL)
+heading_re = re.compile(r"^(?P<indent>[ \t]*)(?P<hashes>#{1,6})\s+(?P<text>.*?)\s*:?\s*$")
+fence_re = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
+checked_re = re.compile(r"^\s*[-*]\s*\[[xX]\]")
+unchecked_re = re.compile(r"^\s*[-*]\s*\[\s*\]")
+list_re = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
+issue_suffix_re = re.compile(r"\(#\d+\)\s*$")
 
-CI_NON_IMPERATIVE = {
+ci_non_imperative = {
     "added",
     "adds",
     "adding",
@@ -119,19 +55,9 @@ CI_NON_IMPERATIVE = {
     "deleting",
 }
 
-PAST_TENSE_STARTS = (
-    "added",
-    "fixed",
-    "updated",
-    "removed",
-    "changed",
-    "refactored",
-    "implemented",
-    "supported",
-    "improved",
-)
+past_tense_starts = ("added", "fixed", "updated", "removed", "changed", "refactored", "implemented", "supported", "improved")
 
-PAST_TENSE_STARTS_IMPERATIVE = {
+past_tense_starts_imperative = {
     "added": "add",
     "fixed": "fix",
     "updated": "update",
@@ -143,7 +69,7 @@ PAST_TENSE_STARTS_IMPERATIVE = {
     "improved": "improve",
 }
 
-DROPS_E = {"updat", "remov", "delet", "creat", "mov", "renam", "merg"}
+drops_e = {"updat", "remov", "delet", "creat", "mov", "renam", "merg"}
 
 
 @dataclass
@@ -163,45 +89,40 @@ class Section:
 
     @property
     def is_empty(self) -> bool:
-        stripped = COMMENT_RE.sub("", "\n".join(self.lines)).strip()
+        stripped = comment_re.sub("", "\n".join(self.lines)).strip()
         return not stripped
 
     @property
     def text(self) -> str:
-        return COMMENT_RE.sub("", "\n".join(self.lines)).strip()
+        return comment_re.sub("", "\n".join(self.lines)).strip()
 
 
 def fence_mask_with_state(lines: Iterable[str]) -> tuple[list[bool], bool]:
-    """Return (per-line in-code mask, whether a fence remained unclosed)."""
+    """标记各行是否位于代码块，并检查围栏闭合。"""
     mask: list[bool] = []
     fence = ""
     for line in lines:
-        m = FENCE_RE.match(line)
+        match = fence_re.match(line)
         if not fence:
-            if m:
-                fence = m.group(1)
+            if match:
+                fence = match.group(1)
                 mask.append(True)
             else:
                 mask.append(False)
         else:
             mask.append(True)
-            if (
-                m
-                and m.group(1)[0] == fence[0]
-                and len(m.group(1)) >= len(fence)
-                and not m.group(2).strip()
-            ):
+            if match and match.group(1)[0] == fence[0] and len(match.group(1)) >= len(fence) and not match.group(2).strip():
                 fence = ""
     return mask, bool(fence)
 
 
 def fence_mask(lines: Iterable[str]) -> list[bool]:
-    """Return, per line, whether it sits inside a fenced code block."""
+    """返回各行是否位于代码围栏内。"""
     return fence_mask_with_state(lines)[0]
 
 
 def strip_comments_outside_fences(text: str) -> str:
-    """Strip HTML comments outside fenced code blocks while preserving code lines."""
+    """删除代码块外的 HTML 注释。"""
     lines = text.splitlines(keepends=True)
     in_code = fence_mask(ln.rstrip("\r\n") for ln in lines)
     chunks: list[str] = []
@@ -209,29 +130,29 @@ def strip_comments_outside_fences(text: str) -> str:
     for line, code in zip(lines, in_code):
         if code:
             if prose_buf:
-                chunks.append(COMMENT_RE.sub("", "".join(prose_buf)))
+                chunks.append(comment_re.sub("", "".join(prose_buf)))
                 prose_buf = []
             chunks.append(line)
         else:
             prose_buf.append(line)
     if prose_buf:
-        chunks.append(COMMENT_RE.sub("", "".join(prose_buf)))
+        chunks.append(comment_re.sub("", "".join(prose_buf)))
     return "".join(chunks)
 
 
 def split_sections(body: str) -> list[Section]:
-    """Split a PR body into top-level heading-delimited sections (code fences respected)."""
+    """按顶层标题拆分 PR 正文，保留代码块。"""
     lines = body.splitlines()
     in_code = fence_mask(lines)
     sections: list[Section] = []
-    for i, line in enumerate(lines):
-        if in_code[i]:
+    for index, line in enumerate(lines):
+        if in_code[index]:
             if sections:
                 sections[-1].lines.append(line)
             continue
-        m = HEADING_RE.match(line)
-        if m and len(m.group("hashes")) <= 2:
-            sections.append(Section(name=m.group("text").strip(), start=i))
+        match = heading_re.match(line)
+        if match and len(match.group("hashes")) <= 2:
+            sections.append(Section(name=match.group("text").strip(), start=index))
         elif sections:
             sections[-1].lines.append(line)
     return sections
@@ -246,28 +167,23 @@ def find_section(sections: list[Section], name: str) -> Section | None:
 
 
 def fetch_pr(number: str, repo: str = "RLinf/RPent") -> tuple[str, str]:
-    """Return (title, body) for a PR via the `gh` CLI."""
-    out = subprocess.run(
-        ["gh", "pr", "view", str(number), "--repo", repo, "--json", "title,body"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if out.returncode != 0:
-        sys.exit(f"error: gh pr view {number} failed:\n{out.stderr.strip()}")
-    data = json.loads(out.stdout)
+    """通过 gh 读取 PR 标题和正文。"""
+    run_result = subprocess.run(["gh", "pr", "view", str(number), "--repo", repo, "--json", "title,body"], capture_output=True, text=True, check=False)
+    if run_result.returncode != 0:
+        sys.exit(f"error: gh pr view {number} failed:\n{run_result.stderr.strip()}")
+    data = json.loads(run_result.stdout)
     return data["title"], (data.get("body") or "").replace("\r\n", "\n")
 
 
 def imperative_of(word: str) -> str:
-    """Best-effort imperative form of a past-tense/third-person verb."""
+    """将常见过去式或第三人称动词转换为祈使形式。"""
     stem = word.lower()
-    if stem in PAST_TENSE_STARTS_IMPERATIVE:
-        return PAST_TENSE_STARTS_IMPERATIVE[stem]
+    if stem in past_tense_starts_imperative:
+        return past_tense_starts_imperative[stem]
     for suffix in ("ing", "ed", "es", "s"):
         if stem.endswith(suffix):
             base = stem[: -len(suffix)]
-            return base + "e" if suffix in ("ing", "ed") and base in DROPS_E else base
+            return base + "e" if suffix in ("ing", "ed") and base in drops_e else base
     return stem
 
 
@@ -276,7 +192,7 @@ def check_title(title: str) -> list[Finding]:
     if not title.strip():
         return [Finding("ERROR", "title", "title-empty", "PR title is empty.")]
 
-    bad = NON_ASCII_RE.findall(title)
+    bad = non_ascii_re.findall(title)
     if bad:
         out.append(
             Finding(
@@ -284,168 +200,94 @@ def check_title(title: str) -> list[Finding]:
                 "title",
                 "title-non-ascii",
                 f"Title contains non-ASCII characters: {''.join(sorted(set(bad)))!r}",
-                "Use plain ASCII (32-126) — no smart quotes, em dashes, "
-                "subscripts, or CJK.",
+                "Use plain ASCII (32-126) — no smart quotes, em dashes, subscripts, or CJK.",
             )
         )
 
-    m = TITLE_RE.match(title)
-    if not m:
+    match = title_re.match(title)
+    if not match:
         out.append(
             Finding(
                 "ERROR",
                 "title",
                 "title-format",
                 f"Title is not Conventional Commits: {title!r}",
-                "Rewrite as `<type>(<scope>): <description>`, e.g. "
-                "`fix(toolkit): retain the original handler error`.",
+                "Rewrite as `<type>(<scope>): <description>`, e.g. `fix(toolkit): retain the original handler error`.",
             )
         )
         return out
 
-    typ, scope, desc = m.group("type"), m.group("scope"), m.group("desc")
+    typ, scope, description = match.group("type"), match.group("scope"), match.group("desc")
 
-    if typ.lower() not in ALLOWED_TYPES:
-        out.append(
-            Finding(
-                "ERROR",
-                "title",
-                "title-type",
-                f"Unknown type {typ!r}.",
-                "Use one of: " + ", ".join(ALLOWED_TYPES) + ".",
-            )
-        )
+    if typ.lower() not in allowed_types:
+        out.append(Finding("ERROR", "title", "title-type", f"Unknown type {typ!r}.", "Use one of: " + ", ".join(allowed_types) + "."))
     elif typ != typ.lower():
-        out.append(
-            Finding(
-                "ERROR", "title", "title-type-case", f"Type {typ!r} must be lowercase."
-            )
-        )
+        out.append(Finding("ERROR", "title", "title-type-case", f"Type {typ!r} must be lowercase."))
 
     if scope is not None:
         if not scope.strip():
-            out.append(
-                Finding(
-                    "ERROR",
-                    "title",
-                    "title-scope-empty",
-                    "Empty scope `()`.",
-                    "Drop the parentheses or name the touched component.",
-                )
-            )
-        elif not SCOPE_RE.match(scope):
+            out.append(Finding("ERROR", "title", "title-scope-empty", "Empty scope `()`.", "Drop the parentheses or name the touched component."))
+        elif not scope_re.match(scope):
             out.append(
                 Finding(
                     "ERROR",
                     "title",
                     "title-scope-format",
                     f"Scope {scope!r} is not lowercase [a-z0-9_-].",
-                    "Scopes take lowercase letters, digits, hyphens and "
-                    "underscores only.",
+                    "Scopes take lowercase letters, digits, hyphens and underscores only.",
                 )
             )
-        elif scope in VAGUE_SCOPES:
+        elif scope in vague_scopes:
             out.append(
                 Finding(
                     "WARN",
                     "title",
                     "title-scope-vague",
                     f"Scope {scope!r} says nothing about what changed.",
-                    "Name the component the diff touches (e.g. `planner`, "
-                    "`toolkit`, `libero`, `efe`, `docs`) or drop the scope.",
+                    "Name the component the diff touches (e.g. `planner`, `toolkit`, `libero`, `efe`, `docs`) or drop the scope.",
                 )
             )
 
-    if len(desc) > TITLE_DESC_MAX:
+    if len(description) > title_desc_max:
         out.append(
             Finding(
                 "ERROR",
                 "title",
                 "title-desc-long",
-                f"Description is {len(desc)} chars; max is {TITLE_DESC_MAX} "
-                "(the part after `: `, not the whole title).",
-                "Say the single most important thing and move the rest into "
-                "the Description section.",
+                f"Description is {len(description)} chars; max is {title_desc_max} (the part after `: `, not the whole title).",
+                "Say the single most important thing and move the rest into the Description section.",
             )
         )
 
-    if desc != desc.rstrip():
-        out.append(
-            Finding(
-                "ERROR", "title", "title-trailing-space", "Drop the trailing space."
-            )
-        )
+    if description != description.rstrip():
+        out.append(Finding("ERROR", "title", "title-trailing-space", "Drop the trailing space."))
     if re.search(r":\s{2,}", title):
-        out.append(
-            Finding(
-                "ERROR",
-                "title",
-                "title-colon-spacing",
-                "Use exactly one space after the colon.",
-            )
-        )
-    if "!" in desc:
+        out.append(Finding("ERROR", "title", "title-colon-spacing", "Use exactly one space after the colon."))
+    if "!" in description:
         out.append(
             Finding(
                 "ERROR",
                 "title",
                 "title-bang-position",
-                "`!` may only appear right before the colon as the breaking-"
-                "change marker — never inside the description.",
+                "`!` may only appear right before the colon as the breaking-change marker — never inside the description.",
             )
         )
 
-    desc = desc.strip()
-    if desc.endswith("."):
-        out.append(
-            Finding("ERROR", "title", "title-period", "Drop the trailing period.")
-        )
+    description = description.strip()
+    if description.endswith("."):
+        out.append(Finding("ERROR", "title", "title-period", "Drop the trailing period."))
 
-    first = desc.split()[0] if desc.split() else ""
-    if not re.match(r"^[a-z]", desc):
-        out.append(
-            Finding(
-                "ERROR",
-                "title",
-                "title-capital",
-                f"Description must start with a lowercase a-z, not {first!r}.",
-            )
-        )
-    if first.lower() in CI_NON_IMPERATIVE:
-        out.append(
-            Finding(
-                "ERROR",
-                "title",
-                "title-mood",
-                f"Use the imperative mood, not {first!r} "
-                f"(e.g. {imperative_of(first)}).",
-            )
-        )
-    elif first.lower() in PAST_TENSE_STARTS:
-        out.append(
-            Finding(
-                "WARN",
-                "title",
-                "title-mood",
-                f"Use the imperative mood, not {first!r} "
-                f"(e.g. {imperative_of(first)}).",
-            )
-        )
-    if desc.lower().startswith(("this pr", "pr ", "a pr")):
-        out.append(
-            Finding(
-                "WARN", "title", "title-throat-clearing", "Drop the 'this PR' preamble."
-            )
-        )
-    if ISSUE_SUFFIX_RE.search(desc):
-        out.append(
-            Finding(
-                "WARN",
-                "title",
-                "title-pr-number",
-                "Drop the trailing `(#N)`; GitHub appends it on squash-merge.",
-            )
-        )
+    first = description.split()[0] if description.split() else ""
+    if not re.match(r"^[a-z]", description):
+        out.append(Finding("ERROR", "title", "title-capital", f"Description must start with a lowercase a-z, not {first!r}."))
+    if first.lower() in ci_non_imperative:
+        out.append(Finding("ERROR", "title", "title-mood", f"Use the imperative mood, not {first!r} (e.g. {imperative_of(first)})."))
+    elif first.lower() in past_tense_starts:
+        out.append(Finding("WARN", "title", "title-mood", f"Use the imperative mood, not {first!r} (e.g. {imperative_of(first)})."))
+    if description.lower().startswith(("this pr", "pr ", "a pr")):
+        out.append(Finding("WARN", "title", "title-throat-clearing", "Drop the 'this PR' preamble."))
+    if issue_suffix_re.search(description):
+        out.append(Finding("WARN", "title", "title-pr-number", "Drop the trailing `(#N)`; GitHub appends it on squash-merge."))
     return out
 
 
@@ -454,37 +296,35 @@ def line_indent(line: str) -> int:
 
 
 def continues_list(lines: list[str], i: int, in_code: list[bool]) -> bool:
-    """True when line `i` is an indented continuation of a markdown list."""
-    for j in range(i - 1, -1, -1):
-        if in_code[j]:
+    """判断指定行是否延续 Markdown 列表项。"""
+    for index in range(i - 1, -1, -1):
+        if in_code[index]:
             return False
-        if not lines[j].strip():
+        if not lines[index].strip():
             continue
-        if LIST_RE.match(lines[j]):
-            return line_indent(lines[i]) > line_indent(lines[j])
+        if list_re.match(lines[index]):
+            return line_indent(lines[i]) > line_indent(lines[index])
         return False
     return False
 
 
 def check_tables(lines: list[str], in_code: list[bool]) -> list[Finding]:
-    """Flag markdown tables whose rows disagree on leading indentation."""
+    """检查 Markdown 表格各行缩进是否一致。"""
     out: list[Finding] = []
     block: list[int] = []
 
     def flush(rows: list[int]) -> None:
         if len(rows) < 2:
             return
-        indents = {line_indent(lines[i]) for i in rows}
+        indents = {line_indent(lines[row]) for row in rows}
         if len(indents) > 1:
             out.append(
                 Finding(
                     "ERROR",
                     "body",
                     "body-table-indent",
-                    f"Table at line {rows[0] + 1} mixes row indentation "
-                    f"{sorted(indents)} — GitHub will not render it as a table.",
-                    "Give every row of the table the same (preferably zero) "
-                    "indentation.",
+                    f"Table at line {rows[0] + 1} mixes row indentation {sorted(indents)} — GitHub will not render it as a table.",
+                    "Give every row of the table the same (preferably zero) indentation.",
                 )
             )
         elif indents and min(indents) >= 4:
@@ -493,8 +333,7 @@ def check_tables(lines: list[str], in_code: list[bool]) -> list[Finding]:
                     "ERROR",
                     "body",
                     "body-table-indent",
-                    f"Table at line {rows[0] + 1} is indented "
-                    f"{min(indents)} spaces — it renders as a code block.",
+                    f"Table at line {rows[0] + 1} is indented {min(indents)} spaces — it renders as a code block.",
                     "Un-indent the table.",
                 )
             )
@@ -510,47 +349,33 @@ def check_tables(lines: list[str], in_code: list[bool]) -> list[Finding]:
 
 
 def check_indentation(body: str) -> list[Finding]:
-    """Catch bodies pasted with a uniform leading indent."""
+    """检查正文是否被整体缩进。"""
     out: list[Finding] = []
     lines = body.splitlines()
     in_code = fence_mask(lines)
 
-    indented_headings = [
-        i
-        for i, line in enumerate(lines)
-        if not in_code[i] and (m := HEADING_RE.match(line)) and m.group("indent")
-    ]
+    indented_headings = [i for i, line in enumerate(lines) if not in_code[i] and (m := heading_re.match(line)) and m.group("indent")]
     if indented_headings:
         out.append(
             Finding(
                 "ERROR",
                 "body",
                 "body-indented-heading",
-                f"{len(indented_headings)} template heading(s) have leading "
-                f"whitespace (first at line {indented_headings[0] + 1}).",
+                f"{len(indented_headings)} template heading(s) have leading whitespace (first at line {indented_headings[0] + 1}).",
                 "Strip the indent — run `lint_pr.py fix` and repost the body.",
             )
         )
 
-    prose = [
-        i
-        for i, line in enumerate(lines)
-        if not in_code[i] and line.strip() and not HEADING_RE.match(line)
-    ]
+    prose = [i for i, line in enumerate(lines) if not in_code[i] and line.strip() and not heading_re.match(line)]
     if prose:
-        indented = [
-            i
-            for i in prose
-            if line_indent(lines[i]) and not continues_list(lines, i, in_code)
-        ]
+        indented = [i for i in prose if line_indent(lines[i]) and not continues_list(lines, i, in_code)]
         if len(indented) >= max(4, 0.3 * len(prose)):
             out.append(
                 Finding(
                     "ERROR",
                     "body",
                     "body-indented",
-                    f"{len(indented)}/{len(prose)} prose lines start with "
-                    "whitespace — the body was pasted with a uniform indent.",
+                    f"{len(indented)}/{len(prose)} prose lines start with whitespace — the body was pasted with a uniform indent.",
                     "Run `lint_pr.py fix` to de-indent, then repost.",
                 )
             )
@@ -562,33 +387,18 @@ def check_indentation(body: str) -> list[Finding]:
 def check_body(body: str, *, docs_only: bool = False) -> list[Finding]:
     out: list[Finding] = []
     if not body.strip():
-        return [
-            Finding(
-                "ERROR",
-                "body",
-                "body-empty",
-                "PR body is empty.",
-                "Start from `lint_pr.py template`.",
-            )
-        ]
+        return [Finding("ERROR", "body", "body-empty", "PR body is empty.", "Start from `lint_pr.py template`.")]
 
     out.extend(check_indentation(body))
 
     lines = body.splitlines()
     in_code, unclosed_fence = fence_mask_with_state(lines)
     if unclosed_fence:
-        out.append(
-            Finding(
-                "ERROR",
-                "body",
-                "body-fence",
-                "Unbalanced code fence — later text is swallowed.",
-            )
-        )
+        out.append(Finding("ERROR", "body", "body-fence", "Unbalanced code fence — later text is swallowed."))
 
     sections = split_sections(body)
 
-    for name, must_fill in TEMPLATE_SECTIONS:
+    for name, must_fill in template_sections:
         sec = find_section(sections, name)
         if sec is None:
             out.append(
@@ -597,63 +407,38 @@ def check_body(body: str, *, docs_only: bool = False) -> list[Finding]:
                     "body",
                     "section-missing",
                     f"Template section `## {name}` is missing.",
-                    "Keep every heading from .github/PULL_REQUEST_TEMPLATE.md, "
-                    "even when a section is short.",
+                    "Keep every heading from .github/PULL_REQUEST_TEMPLATE.md, even when a section is short.",
                 )
             )
             continue
-        if must_fill and sec.is_empty:
-            out.append(
-                Finding(
-                    "ERROR",
-                    "body",
-                    "section-empty",
-                    f"Required section `## {name}` is empty.",
-                    "Fill in `## Description` and `## Checklist` before submitting.",
-                )
-            )
-
-    positions = [
-        sec.start
-        for name, _ in TEMPLATE_SECTIONS
-        if (sec := find_section(sections, name)) is not None
-    ]
-    if len(positions) > 1 and positions != sorted(positions):
+        if not (must_fill and sec.is_empty):
+            continue
         out.append(
             Finding(
-                "WARN",
-                "body",
-                "section-order",
-                "Template sections are out of template order.",
+                "ERROR", "body", "section-empty", f"Required section `## {name}` is empty.", "Fill in `## Description` and `## Checklist` before submitting."
             )
         )
 
+    positions = [sec.start for name, _ in template_sections if (sec := find_section(sections, name)) is not None]
+    if len(positions) > 1 and positions != sorted(positions):
+        out.append(Finding("WARN", "body", "section-order", "Template sections are out of template order."))
+
     if sections:
-        head = COMMENT_RE.sub("", "\n".join(lines[: sections[0].start])).strip()
+        head = comment_re.sub("", "\n".join(lines[: sections[0].start])).strip()
         if head:
             out.append(
                 Finding(
-                    "WARN",
-                    "body",
-                    "body-preamble",
-                    f"{len(head.split())} word(s) sit above the first `##` heading.",
-                    "Move that text into `## Description`.",
+                    "WARN", "body", "body-preamble", f"{len(head.split())} word(s) sit above the first `##` heading.", "Move that text into `## Description`."
                 )
             )
 
     checklist = find_section(sections, "Checklist")
     if checklist is not None:
-        checked = [ln for ln in checklist.lines if CHECKED_RE.match(ln)]
-        boxes = checked + [ln for ln in checklist.lines if UNCHECKED_RE.match(ln)]
+        checked = [line for line in checklist.lines if checked_re.match(line)]
+        boxes = checked + [line for line in checklist.lines if unchecked_re.match(line)]
         if not boxes:
             out.append(
-                Finding(
-                    "ERROR",
-                    "body",
-                    "checkbox-missing",
-                    "`## Checklist` has no checkboxes.",
-                    "Paste the list back from .github/PULL_REQUEST_TEMPLATE.md.",
-                )
+                Finding("ERROR", "body", "checkbox-missing", "`## Checklist` has no checkboxes.", "Paste the list back from .github/PULL_REQUEST_TEMPLATE.md.")
             )
         elif not checked:
             out.append(
@@ -662,50 +447,34 @@ def check_body(body: str, *, docs_only: bool = False) -> list[Finding]:
                     "body",
                     "checkbox-unticked",
                     "Nothing is ticked in `## Checklist`.",
-                    "Tick every box that applies; an all-empty list reads as "
-                    "'not self-reviewed'.",
+                    "Tick every box that applies; an all-empty list reads as 'not self-reviewed'.",
                 )
             )
 
-    desc = find_section(sections, "Description")
-    if desc is not None and not desc.is_empty:
-        words = len(desc.text.split())
-        if words > DESCRIPTION_MAX_WORDS:
+    description = find_section(sections, "Description")
+    if description is not None and not description.is_empty:
+        words = len(description.text.split())
+        if words > description_max_words:
             out.append(
                 Finding(
                     "WARN",
                     "body",
                     "description-bloated",
                     f"`## Description` is {words} words.",
-                    f"Trim to <= {DESCRIPTION_MAX_WORDS}: one sentence on what "
-                    "changed, then a bullet per user-visible change.",
+                    f"Trim to <= {description_max_words}: one sentence on what changed, then a bullet per user-visible change.",
                 )
             )
-        bullets = [ln for ln in desc.lines if LIST_RE.match(ln)]
+        bullets = [line for line in description.lines if list_re.match(line)]
         if len(bullets) > 12:
             out.append(
-                Finding(
-                    "WARN",
-                    "body",
-                    "description-bullets",
-                    f"{len(bullets)} bullets in `## Description`.",
-                    "Group them; a reviewer scans, not reads.",
-                )
+                Finding("WARN", "body", "description-bullets", f"{len(bullets)} bullets in `## Description`.", "Group them; a reviewer scans, not reads.")
             )
 
     tested = find_section(sections, "Testing")
     if tested is not None and tested.is_empty and not docs_only:
-        out.append(
-            Finding(
-                "WARN",
-                "body",
-                "tested-empty",
-                "`## Testing` is empty.",
-                "List the exact commands you ran and their results.",
-            )
-        )
+        out.append(Finding("WARN", "body", "tested-empty", "`## Testing` is empty.", "List the exact commands you ran and their results."))
 
-    comments = COMMENT_RE.findall(body)
+    comments = comment_re.findall(body)
     if len(comments) >= 3:
         out.append(
             Finding(
@@ -719,18 +488,13 @@ def check_body(body: str, *, docs_only: bool = False) -> list[Finding]:
 
     in_code = fence_mask(lines)
     wrapped = 0
-    for i in range(len(lines) - 1):
-        a, b = lines[i], lines[i + 1]
-        if in_code[i] or in_code[i + 1]:
+    for index in range(len(lines) - 1):
+        a, b = lines[index], lines[index + 1]
+        if in_code[index] or in_code[index + 1]:
             continue
-        if HEADING_RE.match(a) or HEADING_RE.match(b) or LIST_RE.match(b):
+        if heading_re.match(a) or heading_re.match(b) or list_re.match(b):
             continue
-        if (
-            a.strip()
-            and b.strip()
-            and 40 <= len(a.rstrip()) <= 90
-            and not a.rstrip().endswith((".", ":", "|"))
-        ):
+        if a.strip() and b.strip() and 40 <= len(a.rstrip()) <= 90 and not a.rstrip().endswith((".", ":", "|")):
             wrapped += 1
     if wrapped >= 6:
         out.append(
@@ -739,31 +503,30 @@ def check_body(body: str, *, docs_only: bool = False) -> list[Finding]:
                 "body",
                 "body-hardwrap",
                 f"~{wrapped} hard-wrapped prose lines.",
-                "GitHub reflows paragraphs; one line per paragraph survives "
-                "edits and diffs better.",
+                "GitHub reflows paragraphs; one line per paragraph survives edits and diffs better.",
             )
         )
     return out
 
 
 def unwrap_paragraphs(text: str) -> str:
-    """Join hard-wrapped prose into one line per paragraph."""
+    """将硬换行说明合并为单行段落。"""
     lines = text.splitlines()
     in_code = fence_mask(lines)
     out: list[str] = []
-    for i, line in enumerate(lines):
+    for index, line in enumerate(lines):
         joinable = (
             out
-            and not in_code[i]
+            and not in_code[index]
             and line.strip()
             and out[-1].strip()
-            and not HEADING_RE.match(line)
-            and not LIST_RE.match(line)
+            and not heading_re.match(line)
+            and not list_re.match(line)
             and "|" not in line
-            and not HEADING_RE.match(out[-1])
-            and not LIST_RE.match(out[-1])
+            and not heading_re.match(out[-1])
+            and not list_re.match(out[-1])
             and "|" not in out[-1]
-            and not (i and in_code[i - 1])
+            and not (index and in_code[index - 1])
         )
         if joinable:
             out[-1] = out[-1].rstrip() + " " + line.strip()
@@ -773,20 +536,13 @@ def unwrap_paragraphs(text: str) -> str:
 
 
 def fix_body(body: str, *, unwrap: bool = False) -> str:
-    """De-indent a uniformly-indented body and drop the template hints."""
+    """移除正文统一缩进和模板提示。"""
     lines = body.replace("\r\n", "\n").splitlines()
     in_code = fence_mask(lines)
 
-    mangled = any(
-        f.code in ("body-indented-heading", "body-indented")
-        for f in check_indentation(body)
-    )
+    mangled = any(f.code in ("body-indented-heading", "body-indented") for f in check_indentation(body))
     if mangled:
-        positives = [
-            line_indent(line)
-            for i, line in enumerate(lines)
-            if not in_code[i] and line.strip() and line_indent(line) > 0
-        ]
+        positives = [line_indent(line) for i, line in enumerate(lines) if not in_code[i] and line.strip() and line_indent(line) > 0]
         offset = min(positives) if positives else 0
     else:
         offset = 0
@@ -797,7 +553,7 @@ def fix_body(body: str, *, unwrap: bool = False) -> str:
         if in_code[i]:
             out.append(fixed)
             continue
-        if HEADING_RE.match(fixed) or fixed.strip().count("|") >= 2:
+        if heading_re.match(fixed) or fixed.strip().count("|") >= 2:
             fixed = fixed.lstrip()
         out.append(fixed.rstrip())
 
@@ -834,22 +590,19 @@ Not needed
 
 
 def report(findings: list[Finding], *, title: str, quiet: bool, scope: str) -> int:
-    errors = [f for f in findings if f.level == "ERROR"]
-    warns = [f for f in findings if f.level == "WARN"]
+    errors = [finding for finding in findings if finding.level == "ERROR"]
+    warns = [finding for finding in findings if finding.level == "WARN"]
 
     print(f"PR title: {title}")
     print(f"{len(errors)} error(s), {len(warns)} warning(s)\n")
-    for f in errors + warns:
-        mark = "E" if f.level == "ERROR" else "W"
-        print(f"[{mark}] {f.where}/{f.code}: {f.message}")
-        if f.fix and not quiet:
-            for line in textwrap.wrap(f.fix, 74):
+    for finding in errors + warns:
+        mark = "E" if finding.level == "ERROR" else "W"
+        print(f"[{mark}] {finding.where}/{finding.code}: {finding.message}")
+        if finding.fix and not quiet:
+            for line in textwrap.wrap(finding.fix, 74):
                 print(f"      -> {line}")
     if not findings:
-        print(
-            f"clean — {scope} checked, nothing to fix against CONTRIBUTING.md\n"
-            "and .github/PULL_REQUEST_TEMPLATE.md."
-        )
+        print(f"clean — {scope} checked, nothing to fix against CONTRIBUTING.md\nand .github/PULL_REQUEST_TEMPLATE.md.")
     return 1 if errors else 0
 
 
@@ -859,70 +612,60 @@ def load(args: argparse.Namespace) -> tuple[str, str]:
     title = args.title or ""
     body = ""
     if args.body_file:
-        with open(args.body_file, encoding="utf-8") as fh:
-            body = fh.read().replace("\r\n", "\n")
+        with open(args.body_file, encoding="utf-8") as file_handle:
+            body = file_handle.read().replace("\r\n", "\n")
     return title, body
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("--repo", default="RLinf/RPent", help="owner/name of the PR's repo")
-    sub = p.add_subparsers(dest="cmd", required=True)
+    argument_parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    argument_parser.add_argument("--repo", default="RLinf/RPent", help="owner/name of the PR's repo")
+    sub = argument_parser.add_subparsers(dest="cmd", required=True)
 
     lint = sub.add_parser("lint", help="check a PR or a draft")
     lint.add_argument("--pr", help="PR number (fetched with `gh pr view`)")
     lint.add_argument("--title", help="draft title")
     lint.add_argument("--body-file", help="file holding the draft body")
-    lint.add_argument(
-        "--docs-only", action="store_true", help="skip the testing-section warning"
-    )
+    lint.add_argument("--docs-only", action="store_true", help="skip the testing-section warning")
     lint.add_argument("--quiet", action="store_true", help="omit the suggested fixes")
 
     fix = sub.add_parser("fix", help="print a de-indented, hint-free body")
     fix.add_argument("--pr", help="PR number")
     fix.add_argument("--body-file", help="file holding the body")
-    fix.add_argument(
-        "--unwrap",
-        action="store_true",
-        help="also join hard-wrapped prose into one line per paragraph",
-    )
+    fix.add_argument("--unwrap", action="store_true", help="also join hard-wrapped prose into one line per paragraph")
 
     sub.add_parser("template", help="print the filled-in skeleton")
 
-    args = p.parse_args(argv)
+    command_line_options = argument_parser.parse_args(argv)
 
-    if args.cmd == "template":
+    if command_line_options.cmd == "template":
         print(TEMPLATE, end="")
         return 0
 
-    if args.cmd == "fix":
-        if args.pr:
-            _, body = fetch_pr(args.pr, repo=args.repo)
-        elif args.body_file:
-            with open(args.body_file, encoding="utf-8") as fh:
-                body = fh.read()
+    if command_line_options.cmd == "fix":
+        if command_line_options.pr:
+            _, body = fetch_pr(command_line_options.pr, repo=command_line_options.repo)
+        elif command_line_options.body_file:
+            with open(command_line_options.body_file, encoding="utf-8") as file_handle:
+                body = file_handle.read()
         else:
             sys.exit("error: fix needs --pr or --body-file")
-        print(fix_body(body, unwrap=args.unwrap), end="")
+        print(fix_body(body, unwrap=command_line_options.unwrap), end="")
         return 0
 
-    check_t = args.pr is not None or args.title is not None
-    check_b = args.pr is not None or args.body_file is not None
+    check_t = command_line_options.pr is not None or command_line_options.title is not None
+    check_b = command_line_options.pr is not None or command_line_options.body_file is not None
     if not check_t and not check_b:
         sys.exit("error: lint needs --pr, or --title and/or --body-file")
 
-    title, body = load(args)
+    title, body = load(command_line_options)
     findings: list[Finding] = []
     if check_t:
         findings += check_title(title)
     if check_b:
-        findings += check_body(body, docs_only=args.docs_only)
-    scope = " and ".join(
-        part for part, on in (("title", check_t), ("body", check_b)) if on
-    )
-    return report(
-        findings, title=title or "(none given)", quiet=args.quiet, scope=scope
-    )
+        findings += check_body(body, docs_only=command_line_options.docs_only)
+    scope = " and ".join(part for part, on in (("title", check_t), ("body", check_b)) if on)
+    return report(findings, title=title or "(none given)", quiet=command_line_options.quiet, scope=scope)
 
 
 if __name__ == "__main__":

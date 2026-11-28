@@ -1,24 +1,14 @@
 # Copyright 2026 The RPent Authors.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     https://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
-"""Observable position/yaw control contracts without a simulator."""
+"""验证运动工具的参数和反馈。
+
+Observable position/yaw control contracts without a simulator."""
 
 import numpy as np
 import pytest
 from scipy.spatial.transform import Rotation
-
-from robots.libero.tools import LiberoPrimitives
+from environments.simulation.libero.planner_tools.arm_actions_and_observations import LiberoPrimitives
 
 
 class MotionEnv:
@@ -47,68 +37,66 @@ class MotionEnv:
 
 
 def primitives(env):
-    driver = LiberoPrimitives(
-        env=env, model=None, sam3_client=None, check_cancelled=lambda: None
-    )
+    driver = LiberoPrimitives(env=env, model=None, sam3_client=None, check_cancelled=lambda: None)
     driver.set_obs(env.observation())
     return driver
 
 
 @pytest.mark.parametrize("target_xyz", [[0, 0, 0], [0.05, 0, 0]])
 def test_move_to_finishes_yaw_even_after_position_converges(target_xyz):
-    env = MotionEnv()
-    result = primitives(env).move_to(target_xyz, target_yaw=0.8).data
-    assert len(env.actions) > 1
-    assert abs(env.yaw - 0.8) < 0.02
-    assert np.linalg.norm(env.xyz - np.asarray(target_xyz)) < 0.012
+    environment = MotionEnv()
+    result = primitives(environment).move_to(target_xyz, target_yaw=0.8).data
+    assert len(environment.actions) > 1
+    assert abs(environment.yaw - 0.8) < 0.02
+    assert np.linalg.norm(environment.xyz - np.asarray(target_xyz)) < 0.012
     assert abs(result["final_yaw_error_rad"]) < 0.02
 
 
 def test_move_to_takes_shortest_yaw_path_across_pi():
-    env = MotionEnv(yaw=np.pi - 0.03)
-    result = primitives(env).move_to([0, 0, 0], target_yaw=-np.pi + 0.03).data
-    assert len(env.actions) == 1
-    assert env.actions[0][5] > 0
+    environment = MotionEnv(yaw=np.pi - 0.03)
+    result = primitives(environment).move_to([0, 0, 0], target_yaw=-np.pi + 0.03).data
+    assert len(environment.actions) == 1
+    assert environment.actions[0][5] > 0
     assert abs(result["final_yaw_error_rad"]) < 0.02
 
 
 def test_position_only_move_does_not_read_orientation():
-    env = MotionEnv()
+    environment = MotionEnv()
 
     def unexpected():
         pytest.fail("Position-only control must not require quaternion observations")
 
-    env.raw_obs = unexpected
-    result = primitives(env).move_to([0.05, 0, 0]).data
+    environment.raw_obs = unexpected
+    result = primitives(environment).move_to([0.05, 0, 0]).data
     assert result["final_dist_m"] < 0.012
-    assert all(action[5] == 0 for action in env.actions)
+    assert all(action[5] == 0 for action in environment.actions)
     assert "final_yaw_error_rad" not in result
 
 
 @pytest.mark.parametrize("terminal", ["terminated", "truncated"])
 def test_yaw_control_stops_at_native_terminal_flags(terminal):
-    env = MotionEnv(terminal=terminal)
-    result = primitives(env).move_to([0, 0, 0], target_yaw=0.8).data
-    assert len(env.actions) == 1
+    environment = MotionEnv(terminal=terminal)
+    result = primitives(environment).move_to([0, 0, 0], target_yaw=0.8).data
+    assert len(environment.actions) == 1
     assert result[terminal] is True
 
 
 def test_yaw_control_respects_budget_and_requested_tolerance():
-    env = MotionEnv()
-    result = primitives(env).move_to([0, 0, 0], target_yaw=0.8, max_steps=2).data
-    assert len(env.actions) == 2
+    environment = MotionEnv()
+    result = primitives(environment).move_to([0, 0, 0], target_yaw=0.8, max_steps=2).data
+    assert len(environment.actions) == 2
     assert result["final_yaw_error_rad"] > 0.5
-    result = primitives(env).move_to([0, 0, 0], target_yaw=0.21, yaw_tol=0.03).data
-    assert len(env.actions) == 2
+    result = primitives(environment).move_to([0, 0, 0], target_yaw=0.21, yaw_tol=0.03).data
+    assert len(environment.actions) == 2
     assert abs(result["final_yaw_error_rad"]) < 0.03
 
 
 @pytest.mark.parametrize("yaw_tol", [0, -0.1, np.nan, np.inf])
 def test_invalid_yaw_tolerance_fails_before_actions(yaw_tol):
-    env = MotionEnv()
+    environment = MotionEnv()
     with pytest.raises(ValueError, match="yaw_tol"):
-        primitives(env).move_to([0, 0, 0], target_yaw=0.8, yaw_tol=yaw_tol)
-    assert not env.actions
+        primitives(environment).move_to([0, 0, 0], target_yaw=0.8, yaw_tol=yaw_tol)
+    assert not environment.actions
 
 
 class TiltingMotionEnv(MotionEnv):
@@ -120,46 +108,35 @@ class TiltingMotionEnv(MotionEnv):
     def raw_obs(self):
         if len(self.actions) < self.tilt_after:
             return super().raw_obs()
-        rotation = Rotation.from_euler("z", self.yaw) * Rotation.from_euler(
-            "y", self.pitch
-        )
+        rotation = Rotation.from_euler("z", self.yaw) * Rotation.from_euler("y", self.pitch)
         return {"robot0_eef_quat": rotation.as_quat()}
 
 
 @pytest.mark.parametrize("projection", [0.0, 0.5e-6, -0.5e-6])
 @pytest.mark.parametrize("max_steps", [0, 80])
 def test_vertical_x_axis_returns_error_even_at_target(projection, max_steps):
-    env = TiltingMotionEnv(projection)
-    result = (
-        primitives(env).move_to([0, 0, 0], target_yaw=0.0, max_steps=max_steps).data
-    )
+    environment = TiltingMotionEnv(projection)
+    result = primitives(environment).move_to([0, 0, 0], target_yaw=0.0, max_steps=max_steps).data
     assert result["name"] == "move_to"
     assert "nearly vertical" in result["error"]
     assert "1e-6" in result["error"]
     assert "final_yaw_error_rad" not in result
-    assert not env.actions
+    assert not environment.actions
 
 
-@pytest.mark.parametrize(
-    ("max_steps", "terminal"),
-    [(80, None), (1, None), (80, "terminated"), (80, "truncated")],
-)
-def test_yaw_becoming_degenerate_stops_without_reporting_convergence(
-    max_steps, terminal
-):
-    env = TiltingMotionEnv(0.0, tilt_after=1, terminal=terminal)
-    result = (
-        primitives(env).move_to([0, 0, 0], target_yaw=0.1, max_steps=max_steps).data
-    )
+@pytest.mark.parametrize(("max_steps", "terminal"), [(80, None), (1, None), (80, "terminated"), (80, "truncated")])
+def test_yaw_becoming_degenerate_stops_without_reporting_convergence(max_steps, terminal):
+    environment = TiltingMotionEnv(0.0, tilt_after=1, terminal=terminal)
+    result = primitives(environment).move_to([0, 0, 0], target_yaw=0.1, max_steps=max_steps).data
     assert result["name"] == "move_to"
     assert "nearly vertical" in result["error"]
     assert "final_yaw_error_rad" not in result
-    assert len(env.actions) == 1
+    assert len(environment.actions) == 1
 
 
 def test_yaw_projection_above_threshold_is_accepted():
-    env = TiltingMotionEnv(2e-6)
-    result = primitives(env).move_to([0, 0, 0], target_yaw=0.0).data
+    environment = TiltingMotionEnv(2e-6)
+    result = primitives(environment).move_to([0, 0, 0], target_yaw=0.0).data
     assert "error" not in result
     assert result["final_yaw_error_rad"] == 0.0
-    assert not env.actions
+    assert not environment.actions

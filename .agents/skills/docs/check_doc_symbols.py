@@ -1,39 +1,11 @@
 #!/usr/bin/env python3
 # Copyright 2026 The RPent Authors.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     https://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
-"""Check that every identifier RPent development docs put in code font exists in code.
-
-The Sphinx build checks markup and ``:doc:`` targets, not whether an API class,
-hook, or module name still exists. This script scans single-word inline literals
-on Concepts & Development pages and reports names that appear nowhere in the
-shipped codebase.
-
-Genuinely illustrative names (such as ``MyRobot`` or ``my_robot`` in an extension
-tutorial) go in ``ALLOWED`` below or in ``--allow``.
-
-Usage::
-
-    python3 .agents/skills/docs/check_doc_symbols.py           # all development docs
-    python3 .agents/skills/docs/check_doc_symbols.py FILE...   # subset
-    python3 .agents/skills/docs/check_doc_symbols.py --allow Foo
-
-Exit code is 1 when any unknown name is reported, 0 otherwise.
-"""
+# 检查开发文档中使用的代码标识符是否在仓库中定义。
+"""检查开发文档引用的代码标识符是否存在。"""
 
 from __future__ import annotations
-
 import argparse
 import re
 import subprocess
@@ -42,28 +14,23 @@ from pathlib import Path
 
 
 def repo_root() -> Path:
-    """The RPent checkout containing the working directory, or this script's repo."""
+    """定位当前工作目录所属的 HarnessVLA 仓库。"""
     try:
-        out = subprocess.run(
-            ["git", "rev-parse", "--show-toplevel"],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        return Path(out.stdout.strip())
+        run_result = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=True)
+        return Path(run_result.stdout.strip())
     except (subprocess.CalledProcessError, FileNotFoundError):
         return Path(__file__).resolve().parents[3]
 
 
 ROOT = repo_root()
 
-#: Pages that document RPent's own APIs and extension contracts.
+#: Pages that document HarnessVLA's own APIs and extension contracts.
 DOC_ROOTS = tuple(f"docs/source-{lang}/rst_source/development" for lang in ("en", "zh"))
 
 #: Shipped code, tests, configs, and docs config where valid names may appear.
-CODE_ROOTS = (
-    "rpent",
-    "robots",
+code_roots = (
+    "harnessvla",
+    "environments",
     "toolkits",
     "calibration_tools",
     "tests",
@@ -73,7 +40,7 @@ CODE_ROOTS = (
     "docs/source-zh/conf.py",
 )
 
-CODE_SUFFIXES = {".py", ".yaml", ".yml", ".sh", ".toml", ".cfg", ".txt", ".md", ".json"}
+code_suffixes = {".py", ".yaml", ".yml", ".sh", ".toml", ".cfg", ".txt", ".md", ".json"}
 
 #: Illustrative names invented in tutorials and snippets.
 ALLOWED: set[str] = {
@@ -101,18 +68,14 @@ WORD = re.compile(r"[A-Za-z_][A-Za-z_0-9]*")
 
 
 def vocabulary(root: Path) -> set[str]:
-    """Every word spelled in RPent's shipped code and configuration."""
+    """收集项目代码和配置中的标识符。"""
     known: set[str] = set()
-    for entry in CODE_ROOTS:
+    for entry in code_roots:
         target = root / entry
         if target.is_file():
             files = [target]
         elif target.is_dir():
-            files = [
-                path
-                for path in target.rglob("*")
-                if path.is_file() and path.suffix in CODE_SUFFIXES
-            ]
+            files = [path for path in target.rglob("*") if path.is_file() and path.suffix in code_suffixes]
         else:
             continue
         for path in files:
@@ -124,7 +87,7 @@ def vocabulary(root: Path) -> set[str]:
 
 
 def literals(path: Path) -> list[tuple[int, str]]:
-    """Every single-word inline literal on a page, with its 1-based line number."""
+    """提取文档中的单词标识符及其行号。"""
     found = []
     for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         for token in LITERAL.findall(line):
@@ -151,25 +114,14 @@ def collect(targets: list[str], root: Path | None = None) -> list[Path]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument(
-        "targets",
-        nargs="*",
-        default=list(DOC_ROOTS),
-        help="RST files or directories (default: development docs)",
-    )
-    parser.add_argument(
-        "--allow",
-        action="append",
-        default=[],
-        metavar="NAME",
-        help="a name that is illustrative rather than real; repeatable",
-    )
-    args = parser.parse_args(argv)
+    argument_parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    argument_parser.add_argument("targets", nargs="*", default=list(DOC_ROOTS), help="RST files or directories (default: development docs)")
+    argument_parser.add_argument("--allow", action="append", default=[], metavar="NAME", help="a name that is illustrative rather than real; repeatable")
+    command_line_options = argument_parser.parse_args(argv)
 
     root = repo_root()
-    known = vocabulary(root) | ALLOWED | EXTERNAL | KNOWN_DRIFT | set(args.allow)
-    pages = collect(args.targets or list(DOC_ROOTS), root)
+    known = vocabulary(root) | ALLOWED | EXTERNAL | KNOWN_DRIFT | set(command_line_options.allow)
+    pages = collect(command_line_options.targets or list(DOC_ROOTS), root)
 
     unknown: list[str] = []
     for page in pages:
@@ -182,18 +134,11 @@ def main(argv: list[str] | None = None) -> int:
         print(line)
 
     if unknown:
-        print(
-            f"\n{len(unknown)} name(s) in code font that the repository does not "
-            "define. Rename, delete, or add to ALLOWED if illustrative.",
-            file=sys.stderr,
-        )
+        print(f"\n{len(unknown)} name(s) in code font that the repository does not define. Rename, delete, or add to ALLOWED if illustrative.", file=sys.stderr)
         return 1
     print(f"Every name in code font across {len(pages)} pages exists in the code.")
     if KNOWN_DRIFT:
-        print(
-            f"{len(KNOWN_DRIFT)} name(s) are known drift waiting to be fixed: "
-            f"{', '.join(sorted(KNOWN_DRIFT))}."
-        )
+        print(f"{len(KNOWN_DRIFT)} name(s) are known drift waiting to be fixed: {', '.join(sorted(KNOWN_DRIFT))}.")
     return 0
 
 

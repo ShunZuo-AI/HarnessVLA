@@ -1,0 +1,212 @@
+# Copyright 2026 The RPent Authors.
+# SPDX-License-Identifier: Apache-2.0
+
+"""通过现有运行钩子回放 Franka 视觉计划，并处理人工授权与动作参数。"""
+
+from __future__ import annotations
+import argparse
+import json
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
+import numpy as np
+from scipy.spatial.transform import Rotation
+from environments.real_world.franka.recorded_task_replay.recorded_states_and_poses import (
+    checked_result,
+    fingerprint,
+    tcp_pose,
+    validate_card,
+    vector,
+    vla_actions,
+)
+
+
+def ask_human(question: str, choices: tuple[str, ...]) -> str:
+    """等待操作员明确回复，输入结束不代表授权。"""
+    if not sys.stdin.isatty():
+        raise RuntimeError("Franka Flash plans require an operator terminal")
+    while True:
+        answer = input(f"{question} [{' / '.join(choices)}]: ").strip().lower()
+        if answer in choices:
+            return answer
+
+
+def add_cli_args(parser: argparse.ArgumentParser) -> None:
+    """注册 Franka Flash 回放选项。"""
+
+    replay = parser.add_argument_group("Flash replay and grounding")
+    replay.add_argument("--flash-plan", help="Generated Franka Flash JSON")
+    replay.add_argument("--molmo-endpoint", help="Live Molmo grounding endpoint")
+    replay.add_argument("--grounding-agent-model", help="Optional fallback: codex:model or provider:model")
+    replay.add_argument("--grounding-agent-base-url", help="Fallback model endpoint override")
+
+
+def prepare(args: argparse.Namespace, robot: str) -> dict[str, Any] | None:
+    """连接硬件前校验所选计划。"""
+    if getattr(args, "planner", None) != "flash":
+        return None
+    if getattr(args, "dashboard", False) or getattr(args, "interactive", False) or getattr(args, "explore", False):
+        raise ValueError("Franka Flash confirmation uses its own terminal; omit --dashboard/--interactive/--explore")
+    if not getattr(args, "flash_plan", None):
+        raise ValueError("Franka flash requires --flash-plan")
+    card = validate_card(json.loads(Path(args.flash_plan).read_text()))
+    if not getattr(args, "molmo_endpoint", None):
+        raise ValueError("visual flash requires --molmo-endpoint")
+    if card["robot"] != robot or card["task"] != f"{robot}_t{args.task_id}":
+        raise ValueError("card robot/task does not match requested robot/task")
+    if card["requirements"] != fingerprint():
+        raise ValueError("card robot configuration or calibration changed; regenerate/review the card")
+    return {
+        "grounding_agent_model": getattr(args, "grounding_agent_model", None),
+        "grounding_agent_base_url": getattr(args, "grounding_agent_base_url", None),
+        "card": card,
+        "endpoint": args.molmo_endpoint,
+    }
+
+
+def authorize_runtime(args: argparse.Namespace) -> None:
+    """在创建会重置硬件的环境客户端之前执行准备。"""
+    if getattr(args, "planner", None) == "flash":
+        if getattr(args, "dashboard", False) or getattr(args, "interactive", False):
+            raise ValueError("Franka Flash plans require the dedicated operator terminal")
+        options = getattr(args, "_flash_options", None)
+        if options and any(e["action"] in vla_actions for e in options["card"]["plan"]):
+            if options["card"]["robot"] == "franka" and not args.am_endpoint:
+                raise ValueError("single-Franka VLA Flash plan requires --am-endpoint")
+        result = ask_human("Restore the scene and clear the workspace. Allow driver initialization/reset?", ("ready", "abort"))
+        if result != "ready":
+            raise RuntimeError("operator aborted before environment initialization")
+
+
+def motion_arguments(
+    entry: dict,
+    *,
+    robot: str,
+    state: Any,
+    molmo: Any,
+    workspace: dict,
+    toolkit: Any = None,
+    grounding_agent: Any = None,
+    note: Callable[[str], None] = lambda _: None,
+) -> dict:
+    """根据当前标定观测解析已记录运动。"""
+    args = dict(entry["arguments"])
+    action = entry["action"]
+    if action not in {"move_delta", "rotate_delta"}:
+        return args
+    pose = tcp_pose(state.get().state, robot, args.get("arm"))
+    if action == "move_delta":
+        from environments.real_world.franka.recorded_task_replay.locate_replay_targets import localize_with_fallback
+        from environments.real_world.franka.recorded_task_replay.recorded_states_and_poses import localize
+
+        if toolkit is None:
+            point = localize(state, robot, entry["anchor"], molmo, arm=args.get("arm"))
+        else:
+            point = localize_with_fallback(toolkit, robot, entry["anchor"], molmo, arm=args.get("arm"), agent=grounding_agent, note=note)
+            pose = tcp_pose(state.get().state, robot, args.get("arm"))
+        target = point + vector(entry["offset_xyz"])
+        lower, upper = workspace["ee_pose_limit_min"], workspace["ee_pose_limit_max"]
+        if robot == "dual_franka":
+            index = 0 if args["arm"] == "left" else 1
+            lower, upper = lower[index], upper[index]
+        workspace_target = target
+        if robot == "dual_franka" and args["arm"] == "left":
+            from environments.real_world.dual_franka.robot_observations.camera_pixels_to_robot_coordinates import transform_point_between_base_frames
+
+            workspace_target = transform_point_between_base_frames(target, source="right_base", target="left_base")
+        if np.any(workspace_target < vector(lower[:3])) or np.any(workspace_target > vector(upper[:3])):
+            raise ValueError("grounded target is outside the configured arm workspace")
+        delta = target - pose[:3]
+        if np.linalg.norm(delta) > 0.20:
+            raise ValueError("grounded translation exceeds 0.20m; use intermediate recorded steps")
+        args["delta_xyz"] = delta.tolist()
+    else:
+        current = Rotation.from_quat(pose[3:])
+        if entry["rotation_mode"] == "relative":
+            reference = Rotation.from_quat(entry["reference_quaternion"])
+            if (current * reference.inv()).magnitude() > 0.15:
+                raise ValueError("relative rotation starting pose differs by more than 0.15rad")
+        else:
+            target = Rotation.from_quat(entry["target_quaternion"])
+            args["delta_rpy"] = (target * current.inv()).as_euler("xyz").tolist()
+        if Rotation.from_euler("xyz", vector(args["delta_rpy"])).magnitude() > 0.35:
+            raise ValueError("rotation exceeds 0.35rad; use intermediate recorded steps")
+    return args
+
+
+def replay(
+    toolkit: Any,
+    card: dict,
+    molmo: Any,
+    workspace: dict,
+    *,
+    human: Callable = ask_human,
+    note: Callable[[str], None] = lambda _: None,
+    grounding_agent: Any = None,
+) -> dict:
+    """回放已校验原语并记录操作员结论。"""
+    validate_card(card)
+    events = []
+    outcome = {"card": card["task"], "done": False, "plan": 0, "anchors": 0, "events": events, "human_verdict": None}
+    toolkit._flash_solved = False
+    if any(e["action"] in vla_actions for e in card["plan"]):
+        primitives = getattr(toolkit, "_primitives", None)
+        if primitives is not None and primitives.model is None:
+            raise ValueError("Flash plan requires a connected VLA model")
+    try:
+        decision = human("Environment initialized. Clear the workspace and start card execution?", ("start", "abort"))
+        events.append({"kind": "start", "answer": decision, "at": datetime.now(timezone.utc).isoformat()})
+        if decision != "start":
+            outcome["status"] = "aborted"
+            return outcome
+        for entry in card["plan"]:
+            toolkit.raise_if_cancelled()
+            # Refresh observations at each boundary, including after operator wait.
+            toolkit.refresh_flash_state()
+            args = motion_arguments(
+                entry, robot=card["robot"], state=toolkit.state, molmo=molmo, workspace=workspace, toolkit=toolkit, grounding_agent=grounding_agent, note=note
+            )
+            note(f"source step {entry['source_step']}: {entry['action']} {args}")
+            event = {"source_step": entry["source_step"], "before_step": toolkit.state.latest_step, "action": entry["action"], "arguments": args}
+            events.append(event)
+            result_fields = toolkit.execute_tool(entry["action"], args).to_dict()
+            event["replay_step"] = toolkit.state.latest_step
+            # Franka's tool output is a rendered state; inspect the raw result too.
+            checked_result(result_fields)
+            checked_result(toolkit.state.latest_record().result)
+            outcome["plan"] += 1
+            outcome["anchors"] += int(entry["action"] == "move_delta")
+        verdict = human("Card actions finished. Did the physical task succeed?", ("success", "failure"))
+        events.append({"kind": "outcome", "answer": verdict, "at": datetime.now(timezone.utc).isoformat()})
+        outcome.update(human_verdict=verdict, done=verdict == "success", status=verdict)
+        toolkit._flash_solved = outcome["done"]
+        return outcome
+    except BaseException as exc:
+        outcome.update(status="failure", error=f"{type(exc).__name__}: {exc}")
+        raise
+    finally:
+        toolkit.state.save("flash_outcome.json", outcome, step=None)
+        toolkit.state.save("flash_recipe.jsonl", [{"action": event["action"], **event["arguments"]} for event in events if "action" in event], step=None)
+
+
+def replay_card(toolkit: Any, cell_tag: str, note: Callable[[str], None]) -> dict:
+    """执行机器人 Flash 钩子并关闭 Molmo 连接。"""
+    from environments.real_world.franka.robot_connection_and_control.load_robot_settings import get_robot_config_path, load_mapping
+    from harnessvla.robots.components.molmo_client import MolmoClient
+    from harnessvla.utils.rpc import make_rpc_client
+
+    options = toolkit.flash_options
+    if not options or options["card"]["task"] != cell_tag:
+        raise ValueError("missing or mismatched Flash plan")
+    if options["card"]["requirements"] != fingerprint():
+        raise ValueError("configuration changed after card preparation")
+    from harnessvla.robots.components.grounding_agent import GroundingAgent
+
+    agent = GroundingAgent(options["grounding_agent_model"], options.get("grounding_agent_base_url")) if options.get("grounding_agent_model") else None
+    rpc_client = make_rpc_client(options["endpoint"])
+    try:
+        return replay(toolkit, options["card"], MolmoClient(rpc_client), load_mapping(get_robot_config_path())["workspace"], note=note, grounding_agent=agent)
+    finally:
+        if rpc_client:
+            rpc_client.close()

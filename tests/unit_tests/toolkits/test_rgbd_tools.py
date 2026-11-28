@@ -1,58 +1,39 @@
 # Copyright 2026 The RPent Authors.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     https://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
-"""Offline contracts for calibrated measurements, target identity and passive views."""
+"""验证共享 RGB-D 分割、反投影和几何工具。
+
+Offline contracts for calibrated measurements, target identity and passive views."""
 
 from types import SimpleNamespace
-
 import numpy as np
 import pytest
-
-from rpent.robots.components.molmo_client import MolmoResult
-from rpent.robots.components.sam3_client import Sam3Result
-from rpent.session import EnvState
-from rpent.tools import ToolResult
+from harnessvla.robots.components.molmo_client import MolmoResult
+from harnessvla.robots.components.sam3_client import Sam3Result
+from harnessvla.session import EnvState
+from harnessvla.tools import ToolResult
+from toolkits.camera_observation_types import GeometryObservation
+from toolkits.geometry.combine_camera_views import observe_with_alternatives
 from toolkits.geometry.geometry_tool import GeometryTool
 from toolkits.geometry.local_point_agent import LocalPointAgent
-from toolkits.geometry.multiview import observe_with_alternatives
-from toolkits.observation import GeometryObservation
 
 
 def test_back_project_measures_declared_raster_without_claiming_identity():
     from toolkits.back_project import back_project
-    from toolkits.observation import GeometryObservation
+    from toolkits.camera_observation_types import GeometryObservation
 
     h, w = 24, 32
     rr, cc = np.indices((h, w))
     xyz = np.stack((cc / 100, 1 + rr / 100, np.zeros_like(rr)), axis=-1)
     valid = np.ones((h, w), bool)
     valid[3, 5] = False
-    obs = GeometryObservation(
-        "overhead",
-        0,
-        "rotated",
-        np.zeros((h, w, 3), np.uint8),
-        world_xyz=xyz,
-        valid_mask=valid,
-        up_direction=np.array([0.0, 1.0, 0.0]),
+    observation = GeometryObservation(
+        "overhead", 0, "rotated", np.zeros((h, w, 3), np.uint8), world_xyz=xyz, valid_mask=valid, up_direction=np.array([0.0, 1.0, 0.0])
     )
-    source = SimpleNamespace(get_observation=lambda **_: obs)
+    source = SimpleNamespace(get_observation=lambda **_: observation)
 
     def run(selection):
-        return back_project(
-            camera="overhead", step=0, selection=selection, observations=source
-        ).data
+        return back_project(camera="overhead", step=0, selection=selection, observations=source).data
 
     result = run({"image_shape": [12, 16], "points_rc": [[1, 2], [3, 4]]})
     assert result["status"] == "sampled" and "world_xyz" not in result
@@ -66,34 +47,25 @@ def test_back_project_measures_declared_raster_without_claiming_identity():
     assert empty_points["status"] == "need_observation"
     assert empty_points["samples_xyz"] == [None, None, None]
     assert "low <= high" in run({**points, "height_m": [2, 1]})["error"]
-    for bad, diagnostic in (
-        ({"points_rc": [[1, 2], [1, 16]]}, "[1, 16] at index 1"),
-        ({"box_rc": [4, 4, 13, 16]}, "bottom <= 12"),
-    ):
+    for bad, diagnostic in (({"points_rc": [[1, 2], [1, 16]]}, "[1, 16] at index 1"), ({"box_rc": [4, 4, 13, 16]}, "bottom <= 12")):
         invalid = run({"image_shape": [12, 16], **bad})
         assert diagnostic in invalid["error"] and "[12, 16]" in invalid["error"]
         assert "surface_xyz" not in invalid and "samples_xyz" not in invalid
-    sampled = run(
-        {"image_shape": [24, 32], "box_rc": [2, 4, 12, 20], "height_m": [1.06, 1.08]}
-    )
+    sampled = run({"image_shape": [24, 32], "box_rc": [2, 4, 12, 20], "height_m": [1.06, 1.08]})
     assert sampled["n_valid"] == 48 and 1.06 <= sampled["surface_xyz"][1] <= 1.08
     assert run({"image_shape": [12, 12], "points_rc": [[1, 1]]})["status"] == "error"
-    empty = run(
-        {"image_shape": [24, 32], "box_rc": [2, 4, 12, 20], "height_m": [3.0, 4.0]}
-    )
+    empty = run({"image_shape": [24, 32], "box_rc": [2, 4, 12, 20], "height_m": [3.0, 4.0]})
     assert empty["status"] == "need_observation" and "surface_xyz" not in empty
 
 
 def test_text_segmentation_checks_the_positive_point_on_the_native_mask(tmp_path):
-    from toolkits.segment import SegmentTool
+    from toolkits.segment_image_objects import SegmentTool
 
     xyz = np.ones((6, 8, 3))
     state = EnvState(tmp_path)
     with state.record_step(state={}):
         pass
-    frame = GeometryObservation(
-        "overhead", 0, "table", np.zeros((6, 8, 3), np.uint8), world_xyz=xyz
-    )
+    frame = GeometryObservation("overhead", 0, "table", np.zeros((6, 8, 3), np.uint8), world_xyz=xyz)
     source = SimpleNamespace(get_observation=lambda **_: frame)
     mask = np.zeros((6, 8), dtype=bool)
     mask[2:, 4:] = True
@@ -103,9 +75,7 @@ def test_text_segmentation_checks_the_positive_point_on_the_native_mask(tmp_path
         prompts.append((text_prompt, point))
         return Sam3Result(found=text_prompt == "cup", score=0.9, mask=mask)
 
-    tool = SegmentTool(
-        observations=source, state=state, segmenter=SimpleNamespace(segment=infer)
-    )
+    tool = SegmentTool(observations=source, state=state, segmenter=SimpleNamespace(segment=infer))
     args = {"camera": frame.camera, "image_shape": [3, 4]}
     text_only = tool.segment(**args, prompt="cup").data
     accepted = tool.segment(**args, prompt="cup", point=[1, 2]).data
@@ -115,28 +85,17 @@ def test_text_segmentation_checks_the_positive_point_on_the_native_mask(tmp_path
     assert unscaled["status"] == "error" and "image_shape" in unscaled["error"]
     assert accepted["world_xyz"] == text_only["world_xyz"] == [1.0, 1.0, 1.0]
     assert state.load(accepted["mask_artifact"], step=0)[3, 5]
-    for prompt, point, reason in (
-        ("cup", [0, 2], "text_mask_misses_positive_point"),
-        ("unseen object", [1, 2], "segmenter found no mask"),
-    ):
+    for prompt, point, reason in (("cup", [0, 2], "text_mask_misses_positive_point"), ("unseen object", [1, 2], "segmenter found no mask")):
         rejected = tool.segment(**args, prompt=prompt, point=point)
         assert rejected.data["status"] == "need_observation"
         assert not rejected.data["found"] and rejected.data["reason"] == reason
-        assert (
-            rejected.data["mask_artifact"] is None
-            and rejected.data["world_xyz"] is None
-        )
+        assert rejected.data["mask_artifact"] is None and rejected.data["world_xyz"] is None
         assert not rejected.images
     invalid = tool.segment(**args, point=[3, 2]).data
     assert invalid["status"] == "error" and "rows 0..2" in invalid["error"]
     with pytest.raises(ValueError):
         tool.segment_observation(frame, b"", tag="invalid", prompt="cup", point=[-1, 5])
-    assert prompts == [
-        ("cup", None),
-        ("cup", None),
-        ("cup", None),
-        ("unseen object", None),
-    ]
+    assert prompts == [("cup", None), ("cup", None), ("cup", None), ("unseen object", None)]
 
 
 @pytest.mark.parametrize(
@@ -146,29 +105,13 @@ def test_text_segmentation_checks_the_positive_point_on_the_native_mask(tmp_path
         ("between", "ramekin", "yes", False, "independent_object_name_not_confirmed"),
         ("between", "bowl", "yes", True, "another_visually_compatible_instance"),
         ("left of the plate", "blue cup", "yes", False, None),
-        (
-            "left of the plate",
-            "plate",
-            "yes",
-            False,
-            "independent_object_name_not_confirmed",
-        ),
-        (
-            "to the right of the plate",
-            "blue cup",
-            "no",
-            False,
-            "local_model_did_not_confirm_target",
-        ),
+        ("left of the plate", "plate", "yes", False, "independent_object_name_not_confirmed"),
+        ("to the right of the plate", "blue cup", "no", False, "local_model_did_not_confirm_target"),
     ],
 )
-def test_spatial_relation_checks_the_scene_and_the_isolated_target(
-    monkeypatch, relation, name, scene_answer, peer, reason
-):
+def test_spatial_relation_checks_the_scene_and_the_isolated_target(monkeypatch, relation, name, scene_answer, peer, reason):
     from io import BytesIO
-
     from PIL import Image
-
     from toolkits.geometry import target_identity
 
     if relation == "between":
@@ -180,18 +123,10 @@ def test_spatial_relation_checks_the_scene_and_the_isolated_target(
     mask = np.zeros((100, 120), bool)
     mask[30:70, 10:50] = True
     other = np.roll(mask, 60, axis=1)
-    obs = SimpleNamespace(
-        valid_mask=np.ones_like(mask), rgb=np.full((100, 120, 3), 128, np.uint8)
-    )
-    obs.rgb[85:95, 108:118] = [255, 0, 0]  # Landmark outside the target crop.
-    monkeypatch.setattr(
-        target_identity, "_opening_evidence", lambda *args: {"resolved": True}
-    )
-    monkeypatch.setattr(
-        target_identity,
-        "similar_instances",
-        lambda *args: [(other, False)] if peer else [],
-    )
+    observation = SimpleNamespace(valid_mask=np.ones_like(mask), rgb=np.full((100, 120, 3), 128, np.uint8))
+    observation.rgb[85:95, 108:118] = [255, 0, 0]  # Landmark outside the target crop.
+    monkeypatch.setattr(target_identity, "_opening_evidence", lambda *args: {"resolved": True})
+    monkeypatch.setattr(target_identity, "similar_instances", lambda *args: [(other, False)] if peer else [])
     questions = []
 
     def verify(image, prompt, *, isolated=False):
@@ -203,9 +138,7 @@ def test_spatial_relation_checks_the_scene_and_the_isolated_target(
         assert np.all(context == [255, 0, 0], axis=-1).any()
         return scene_answer
 
-    out = target_identity.verify_region(
-        obs, mask, query, SimpleNamespace(verify=verify), {"calls": {}}, [45, 20]
-    )
+    out = target_identity.verify_region(observation, mask, query, SimpleNamespace(verify=verify), {"calls": {}}, [45, 20])
     assert out["accepted"] is (reason is None)
     assert query in questions[0][0] and questions[0][1] is False
     if reason:
@@ -233,41 +166,20 @@ def _obs(camera, x=0, frame="table", step=0):
     )
 
 
-@pytest.mark.parametrize(
-    "reason",
-    ["another_occluded_colored_instance", "another_occluded_compatible_instance"],
-)
+@pytest.mark.parametrize("reason", ["another_occluded_colored_instance", "another_occluded_compatible_instance"])
 def test_wrist_lookalike_cannot_resolve_occluded_target(reason):
     front = _obs("agentview")
     wrist = _obs("wrist", x=0.4)
-    provider = SimpleNamespace(
-        get_observation=lambda **kwargs: front,
-        additional_observations=lambda primary: [wrist],
-    )
+    provider = SimpleNamespace(get_observation=lambda **kwargs: front, additional_observations=lambda primary: [wrist])
 
     def measure(*args, observation, evidence, **kwargs):
         if observation is front:
             # The leftmost cube projects outside the wrist image.
             evidence["anchor_xyz"] = front.world_xyz[3, 0]
             return ToolResult(data={"status": "need_observation", "reason": reason})
-        return ToolResult(
-            data={
-                "status": "usable",
-                "found": True,
-                "world_xyz": wrist.world_xyz[3, 0].tolist(),
-            }
-        )
+        return ToolResult(data={"status": "usable", "found": True, "world_xyz": wrist.world_xyz[3, 0].tolist()})
 
-    result = observe_with_alternatives(
-        provider,
-        measure,
-        "the leftmost red cube",
-        "agentview",
-        0,
-        "surface_point",
-        None,
-        lambda: None,
-    ).data
+    result = observe_with_alternatives(provider, measure, "the leftmost red cube", "agentview", 0, "surface_point", None, lambda: None).data
     assert result["status"] == "insufficient_evidence"
     assert result.get("world_xyz") is None
 
@@ -289,32 +201,14 @@ def test_only_synchronized_overlapping_material_can_complete_partial_geometry(ov
             yield side
             raise RuntimeError("next camera is offline")
 
-    def measure(
-        query,
-        camera,
-        step,
-        measurement,
-        fields,
-        cancel,
-        *,
-        observation,
-        evidence,
-        direction_camera=None,
-        projected_rc=None,
-    ):
+    def measure(query, camera, step, measurement, fields, cancel, *, observation, evidence, direction_camera=None, projected_rc=None):
         primary = observation is front
         if not primary:
             np.testing.assert_array_equal(direction_camera, front.camera_to_world)
         shift = 0.0 if primary or overlap else 1.5
         evidence["points"] = np.arange(30).reshape(10, 3) * 0.001 + shift
         quantities = {
-            k: {
-                "value": v,
-                "fit_accepted": v is not None,
-                "source_camera": camera,
-                "warnings": [],
-                "reason": None,
-            }
+            k: {"value": v, "fit_accepted": v is not None, "source_camera": camera, "warnings": [], "reason": None}
             for k, v in zip(fields, ([1.0, None] if primary else [None, 2.0]))
         }
         return ToolResult(
@@ -330,14 +224,7 @@ def test_only_synchronized_overlapping_material_can_complete_partial_geometry(ov
         )
 
     result = observe_with_alternatives(
-        Provider(),
-        measure,
-        "a box",
-        "front",
-        0,
-        "surface_point",
-        ["rectangle_center", "height_above_support"],
-        lambda: None,
+        Provider(), measure, "a box", "front", 0, "surface_point", ["rectangle_center", "height_above_support"], lambda: None
     ).data
     assert [item["reason"] for item in result["view_evidence"]["skipped"]][:3] == [
         "same_optical_view",
@@ -348,14 +235,8 @@ def test_only_synchronized_overlapping_material_can_complete_partial_geometry(ov
         assert result["status"] == "usable"
         assert result["geometry"]["height_above_support"]["source_camera"] == "side"
     else:
-        assert (
-            result["view_evidence"]["skipped"][-1]["reason"]
-            == "additional_observation_unavailable"
-        )
-        assert (
-            result["status"] == "partial"
-            and result["geometry"]["height_above_support"]["value"] is None
-        )
+        assert result["view_evidence"]["skipped"][-1]["reason"] == "additional_observation_unavailable"
+        assert result["status"] == "partial" and result["geometry"]["height_above_support"]["value"] is None
         assert result["missing_geometry"] == ["height_above_support"]
         assert "observation_request" not in result
 
@@ -373,15 +254,7 @@ def test_geometry_verifies_identity_and_reuses_evidence_only_within_a_step(tmp_p
     pose[2, 3] = 1.0
 
     def snapshot(*, camera, step):
-        return GeometryObservation(
-            camera,
-            step,
-            "bench",
-            rgb,
-            world_xyz=xyz,
-            camera_to_world=pose,
-            up_direction=np.array([0.0, 0.0, 1.0]),
-        )
+        return GeometryObservation(camera, step, "bench", rgb, world_xyz=xyz, camera_to_world=pose, up_direction=np.array([0.0, 0.0, 1.0]))
 
     class Grounder:
         answer = "no"
@@ -396,11 +269,7 @@ def test_geometry_verifies_identity_and_reuses_evidence_only_within_a_step(tmp_p
 
     state = EnvState(tmp_path)
     backend = Grounder()
-    tool = GeometryTool(
-        state=state,
-        observations=SimpleNamespace(get_observation=snapshot),
-        grounder=LocalPointAgent(backend),
-    )
+    tool = GeometryTool(state=state, observations=SimpleNamespace(get_observation=snapshot), grounder=LocalPointAgent(backend))
     with state.record_step(state={}):
         pass
 
@@ -420,48 +289,24 @@ def test_geometry_verifies_identity_and_reuses_evidence_only_within_a_step(tmp_p
     np.testing.assert_allclose(accepted["world_xyz"], xyz[row, col])
     assert 63 <= col < 82 and backend.calls > calls
 
-    sam = SimpleNamespace(
-        segment=lambda *args, **kw: Sam3Result(
-            found=True, mask=xyz[:, :, 2] > 0, score=0.95
-        )
-    )
-    tool = GeometryTool(
-        state=state,
-        observations=SimpleNamespace(get_observation=snapshot),
-        grounder=LocalPointAgent(backend),
-        segmenter=sam,
-    )
-    plane = tool.geometry(
-        "the red cube", "overhead", required_geometry=["plane_normal"]
-    ).data
-    assert (plane["measurement"], plane["definition"]) == (
-        "part_geometry",
-        "part_fitted_geometry",
-    )
-    mixed = tool.geometry(
-        "the red cube",
-        "overhead",
-        required_geometry=["rectangle_center", "plane_normal"],
-    ).data
+    sam = SimpleNamespace(segment=lambda *args, **kw: Sam3Result(found=True, mask=xyz[:, :, 2] > 0, score=0.95))
+    tool = GeometryTool(state=state, observations=SimpleNamespace(get_observation=snapshot), grounder=LocalPointAgent(backend), segmenter=sam)
+    plane = tool.geometry("the red cube", "overhead", required_geometry=["plane_normal"]).data
+    assert (plane["measurement"], plane["definition"]) == ("part_geometry", "part_fitted_geometry")
+    mixed = tool.geometry("the red cube", "overhead", required_geometry=["rectangle_center", "plane_normal"]).data
     normal = mixed["geometry"]["plane_normal"]
     assert normal["fit_accepted"]
     np.testing.assert_allclose(normal["value"], [0.0, 0.0, 1.0], atol=1e-6)
     center = mixed["geometry"]["rectangle_center"]
     assert "value" not in center and center["warnings"]
     assert mixed["missing_geometry"] == ["rectangle_center"]
-    heights = tool.geometry(
-        "toy block",
-        "overhead",
-        required_geometry=["height_above_support", "supported_height"],
-    ).data
+    heights = tool.geometry("toy block", "overhead", required_geometry=["height_above_support", "supported_height"]).data
     assert heights["geometry"]["height_above_support"]["value"] == pytest.approx(0.038)
     assert heights["missing_geometry"] == ["supported_height"]
     rgb[25:44, 15:34] = [215, 15, 13]
     xyz[25:44, 15:34, 2] = 0.038
     tool.reset_cache()
-    ambiguous = tool.geometry(
-        "the red cube", "overhead", required_geometry=["rectangle_center"]
-    ).data
+    ambiguous = tool.geometry("the red cube", "overhead", required_geometry=["rectangle_center"]).data
     assert ambiguous["status"] == "insufficient_evidence"
     assert "value" not in ambiguous["geometry"]["rectangle_center"]
 
@@ -481,27 +326,16 @@ def test_back_project_uses_the_calibrated_frame_and_optical_depth():
 
     pose = np.eye(4)
     pose[:3, 3] = [4.0, 2.0, 1.0]
-    obs = GeometryObservation(
-        "side",
-        3,
-        "station",
-        np.zeros((4, 6, 3), np.uint8),
-        depth_m=np.full((4, 6), 0.5),
-        intrinsics=np.diag([2.0, 2.0, 1.0]),
-        camera_to_world=pose,
+    observation = GeometryObservation(
+        "side", 3, "station", np.zeros((4, 6, 3), np.uint8), depth_m=np.full((4, 6), 0.5), intrinsics=np.diag([2.0, 2.0, 1.0]), camera_to_world=pose
     )
-    data = back_project(
-        "side",
-        {"image_shape": [4, 6], "points_rc": [[2, 4]]},
-        3,
-        observations=SimpleNamespace(get_observation=lambda **_: obs),
-    ).data
+    data = back_project("side", {"image_shape": [4, 6], "points_rc": [[2, 4]]}, 3, observations=SimpleNamespace(get_observation=lambda **_: observation)).data
     assert data["world_frame_id"] == "station" and data["units"] == "m"
     np.testing.assert_allclose(data["samples_xyz"], [[5.0, 2.5, 1.5]])
 
 
 def test_depth_dropouts_do_not_supply_face_or_rim_boundaries():
-    from toolkits.geometry.geometry import part_candidate_mask
+    from toolkits.geometry.fit_point_cloud_shapes import part_candidate_mask
     from toolkits.geometry.measured_rectangle import observed_face
 
     mask = np.zeros((72, 88), bool)
@@ -527,43 +361,30 @@ def test_depth_dropouts_do_not_supply_face_or_rim_boundaries():
             valid_mask=valid,
         )
 
-    obs = frame()
-    visible = mask & obs.valid_mask
-    face = observed_face(obs, visible, obs.world_xyz[visible])
+    observation = frame()
+    visible = mask & observation.valid_mask
+    face = observed_face(observation, visible, observation.world_xyz[visible])
     assert face["supported"].all()
     for part in ("rim", "bottom"):
-        candidates = part_candidate_mask(
-            visible,
-            obs.world_xyz,
-            obs.rgb,
-            part,
-            valid_mask=obs.valid_mask,
-            camera_transform=pose,
-        )
+        candidates = part_candidate_mask(visible, observation.world_xyz, observation.rgb, part, valid_mask=observation.valid_mask, camera_transform=pose)
         assert candidates[15, 40]
         assert not candidates[29, 41] and not candidates[23, 31]
 
     depth[10:62, 60:75] = 0  # Hide one entire side and both of its corners.
-    obs = frame()
-    visible = mask & obs.valid_mask
-    face = observed_face(obs, visible, obs.world_xyz[visible])
+    observation = frame()
+    visible = mask & observation.valid_mask
+    face = observed_face(observation, visible, observation.world_xyz[visible])
     assert face["supported"].sum() == 3
 
 
 def test_rim_depth_edges_use_only_adjacent_pixels_in_the_frame():
-    from toolkits.geometry.geometry import part_candidate_mask
+    from toolkits.geometry.fit_point_cloud_shapes import part_candidate_mask
 
     mask = np.ones((12, 18), bool)
     world = np.ones((*mask.shape, 3))
     world[-1, :, 2] = 2
     world[:, -1, 2] = 2
-    candidates = part_candidate_mask(
-        mask,
-        world,
-        np.zeros_like(world, dtype=np.uint8),
-        "rim",
-        camera_transform=np.eye(4),
-    )
+    candidates = part_candidate_mask(mask, world, np.zeros_like(world, dtype=np.uint8), "rim", camera_transform=np.eye(4))
     assert candidates[-2, 5] and candidates[5, -2]
     assert not candidates[0, 5] and not candidates[5, 0]
 
@@ -581,32 +402,15 @@ def test_plate_clipped_by_two_edges_needs_a_second_view(tmp_path, with_wrist):
         rgb[disc] = 225
         pose = np.diag([1.0, -1.0, -1.0, 1.0])
         pose[:3, 3] = [(64 - col) * depth / 300, (row - 48) * depth / 300, 0.75]
-        return GeometryObservation(
-            camera,
-            0,
-            "table",
-            rgb,
-            depth_m=np.where(disc, depth, 0.75),
-            intrinsics=k,
-            camera_to_world=pose,
-            up_direction=[0, 0, 1],
-        )
+        return GeometryObservation(camera, 0, "table", rgb, depth_m=np.where(disc, depth, 0.75), intrinsics=k, camera_to_world=pose, up_direction=[0, 0, 1])
 
     clipped = view("front", 3, 3)
     state = EnvState(tmp_path)
     with state.record_step(state={}):
         pass
     tool = GeometryTool(
-        observations=SimpleNamespace(
-            get_observation=lambda **_: clipped,
-            additional_observations=lambda _: (
-                [view("wrist", 64, 48)] if with_wrist else []
-            ),
-        ),
-        grounder=SimpleNamespace(
-            ground=lambda *_: MolmoResult(True, (9.0, 9.0), (128, 96)),
-            verify=lambda image, query, **_: "yes" if query else "plate",
-        ),
+        observations=SimpleNamespace(get_observation=lambda **_: clipped, additional_observations=lambda _: [view("wrist", 64, 48)] if with_wrist else []),
+        grounder=SimpleNamespace(ground=lambda *_: MolmoResult(True, (9.0, 9.0), (128, 96)), verify=lambda image, query, **_: "yes" if query else "plate"),
         state=state,
     )
     out = tool.geometry("plate", "front", required_geometry=["plate_center"]).data
@@ -620,20 +424,13 @@ def test_plate_clipped_by_two_edges_needs_a_second_view(tmp_path, with_wrist):
 
 
 def test_part_measurements_keep_independent_fits_and_reject_inconsistent_ends():
-    from toolkits.geometry.geometry import ShapeFit, geometry_fields
+    from toolkits.geometry.fit_point_cloud_shapes import ShapeFit, geometry_fields
 
     circle = {"normal": [0, 0, 1], "radius": 0.035}
     rim = ShapeFit("circle", True, {**circle, "center": [0, 0, 0.1]})
     bottom = ShapeFit("circle", True, {**circle, "center": [0, 0, 0]})
     body = ShapeFit(
-        "cylinder",
-        True,
-        {
-            "axis_point": [0.04, 0, 0],
-            "axis_direction": [1, 0, 0],
-            "visible_axial_range": [-0.04, 0.04],
-            "visible_end_radii": [0.035, 0.035],
-        },
+        "cylinder", True, {"axis_point": [0.04, 0, 0], "axis_direction": [1, 0, 0], "visible_axial_range": [-0.04, 0.04], "visible_end_radii": [0.035, 0.035]}
     )
     fits = {"rim": rim, "bottom": bottom, "body": body}
     singles = ("rim_radius", "rim_center", "bottom_center", "body_radii", "axis")
@@ -651,14 +448,8 @@ def test_part_measurements_keep_independent_fits_and_reject_inconsistent_ends():
     assert fields["axis"]["source_parts"] == ["rim", "bottom"]
 
     # The accepted body supplies the axis when an end has parameters but fails its fit.
-    body = ShapeFit(
-        "cylinder",
-        True,
-        {**body.parameters, "axis_direction": [0, 0, 1], "axis_point": [0, 0, 0]},
-    )
+    body = ShapeFit("cylinder", True, {**body.parameters, "axis_direction": [0, 0, 1], "axis_point": [0, 0, 0]})
     bottom.warn("insufficient_circle_angular_coverage")
-    fields, _ = geometry_fields(
-        {**fits, "body": body}, ["rim_radius", "height", "axis"]
-    )
+    fields, _ = geometry_fields({**fits, "body": body}, ["rim_radius", "height", "axis"])
     assert fields["rim_radius"]["fit_accepted"] and not fields["height"]["fit_accepted"]
     assert fields["axis"]["fit_accepted"] and fields["axis"]["source_parts"] == ["body"]

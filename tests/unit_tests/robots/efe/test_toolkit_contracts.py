@@ -1,56 +1,33 @@
 # Copyright 2026 The RPent Authors.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     https://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
-"""Offline contracts for the EFE toolkit."""
+"""验证工具注册及执行接口。
+
+Offline contracts for the EFE toolkit."""
 
 from __future__ import annotations
+from environments.simulation.efe.planner_tools.planner_tool_registration import EfeToolkit
+from harnessvla.dashboard.dashboard_events import NullDashboardEventSink
+from harnessvla.memory.task_memory_manager import MemoryManager
+from harnessvla.utils.run_logging import init_output_dir
 
-from robots.efe.toolkit import EfeToolkit
-from rpent.dashboard.events import NullDashboardEventSink
-from rpent.memory.manager import MemoryManager
-from rpent.utils.logging import init_output_dir
+read_only_efe_tools = ["efe_spec", "efe_observe", "efe_status", "efe_recover"]
 
-READ_ONLY_EFE_TOOLS = [
-    "efe_spec",
-    "efe_observe",
-    "efe_status",
-    "efe_recover",
-]
+raw_efe_tools = [*read_only_efe_tools, "efe_submit"]
 
-RAW_EFE_TOOLS = [*READ_ONLY_EFE_TOOLS, "efe_submit"]
-
-SKILL_TOOLS = ["move_to_pose", "set_gripper"]
+skill_tools = ["move_to_pose", "set_gripper"]
 
 
 def _toolkit(tmp_path, client, *, skills=True):
     init_output_dir(tmp_path)
     memory = MemoryManager(tmp_path / "memory")
-    return EfeToolkit(
-        client=client,
-        dashboard_events=NullDashboardEventSink(),
-        memory=memory,
-        state_output_dir=tmp_path,
-        enable_skills=skills,
-    )
+    return EfeToolkit(client=client, dashboard_events=NullDashboardEventSink(), memory=memory, state_output_dir=tmp_path, enable_skills=skills)
 
 
 def test_toolkit_registers_skills_and_shared_file_tools(tmp_path, efe_client):
     toolkit = _toolkit(tmp_path, efe_client)
 
-    result = toolkit.execute_tool(
-        "finish", {"status": "completed", "summary": "Session ended."}
-    )
+    tool_result = toolkit.execute_tool("finish", {"status": "completed", "summary": "Session ended."})
 
     assert toolkit.memory.root == (tmp_path / "memory").resolve()
     assert [declaration.name for declaration in toolkit.list_tools()] == [
@@ -58,15 +35,11 @@ def test_toolkit_registers_skills_and_shared_file_tools(tmp_path, efe_client):
         "write_text_file",
         "list_dir",
         "finish",
-        *READ_ONLY_EFE_TOOLS,
+        *read_only_efe_tools,
         "view_env_state",
-        *SKILL_TOOLS,
+        *skill_tools,
     ]
-    assert result.data == {
-        "_finish": True,
-        "status": "completed",
-        "summary": "Session ended.",
-    }
+    assert tool_result.data == {"_finish": True, "status": "completed", "summary": "Session ended."}
 
 
 def test_raw_only_mode_hides_skills(tmp_path, efe_client):
@@ -78,7 +51,7 @@ def test_raw_only_mode_hides_skills(tmp_path, efe_client):
         "write_text_file",
         "list_dir",
         "finish",
-        *RAW_EFE_TOOLS,
+        *raw_efe_tools,
         "view_env_state",
     ]
 
@@ -99,10 +72,7 @@ def test_incompatible_layout_skips_skills_and_records_the_reason(tmp_path, efe_c
 def test_tool_descriptions_do_not_describe_coding_artifacts(tmp_path, efe_client):
     toolkit = _toolkit(tmp_path, efe_client)
 
-    descriptions = {
-        declaration.name: declaration.description or ""
-        for declaration in toolkit.list_tools()
-    }
+    descriptions = {declaration.name: declaration.description or "" for declaration in toolkit.list_tools()}
 
     for name in ("read_text_file", "write_text_file", "list_dir"):
         lowered = descriptions[name].lower()
@@ -115,18 +85,14 @@ def test_state_records_keep_the_frames_of_their_episode(tmp_path, efe_client):
     toolkit = _toolkit(tmp_path, efe_client, skills=False)
 
     toolkit.execute_tool("efe_observe", {"cameras": ["wrist_cam"]})
-    toolkit.execute_tool(
-        "efe_submit", {"action_type": "joint_position", "actions": [[0.0] * 7]}
-    )
+    toolkit.execute_tool("efe_submit", {"action_type": "joint_position", "actions": [[0.0] * 7]})
     before = toolkit.execute_tool("view_env_state", {"step": -1})
 
     toolkit.execute_tool("efe_reset", {})
     after = toolkit.execute_tool("view_env_state", {"step": -1})
 
     assert len(before.images) == 1
-    assert before.data["camera_images"]["wrist_cam"].endswith(
-        "camera_wrist_cam_ep000_s000000.png"
-    )
+    assert before.data["camera_images"]["wrist_cam"].endswith("camera_wrist_cam_ep000_s000000.png")
     assert after.images == []
     assert after.data["state"]["episode"] == 1
 
@@ -158,13 +124,7 @@ def test_metrics_count_session_calls_and_service_progress(tmp_path, efe_client):
 
 def test_finish_contract_rejects_unsupported_status(tmp_path, efe_client):
     toolkit = _toolkit(tmp_path, efe_client)
-    finish = next(
-        declaration
-        for declaration in toolkit.list_tools()
-        if declaration.name == "finish"
-    )
+    finish = next(declaration for declaration in toolkit.list_tools() if declaration.name == "finish")
 
     assert "verifier" in finish.description.lower()
-    assert toolkit.execute_tool(
-        "finish", {"status": "success", "summary": "x"}
-    ).is_error
+    assert toolkit.execute_tool("finish", {"status": "success", "summary": "x"}).is_error

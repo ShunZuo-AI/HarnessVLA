@@ -1,13 +1,13 @@
 ---
 name: review-pr
-description: Reviews an RPent pull request, re-reviews its revisions, or reviews an explicitly selected local diff for correctness, design, and code reuse against RPent's patterns, runs the check of every area the PR touches (code, docs, robots) through those skills and the reproduction when the host can, reports concise, deduplicated findings with evidence, and, when the user asks, posts them as one GitHub review. Use only when the user asks to review, re-review, check before merge, or post review comments; do not use when asked only to explain or summarize a PR, draft a PR description, or open or merge a PR.
+description: Reviews an HarnessVLA pull request, re-reviews its revisions, or reviews an explicitly selected local diff for correctness, design, and code reuse against HarnessVLA's patterns, runs the check of every area the PR touches (code, docs, robots) through those skills and the reproduction when the host can, reports concise, deduplicated findings with evidence, and, when the user asks, posts them as one GitHub review. Use only when the user asks to review, re-review, check before merge, or post review comments; do not use when asked only to explain or summarize a PR, draft a PR description, or open or merge a PR.
 ---
 
 # Review a PR
 
 Produce one concise, deduplicated review in the step 8 format: a verdict, a two-bullet reproduction summary, the findings table, detail sections only for non-inline (`here`) findings, inline comments printed once, and a two-bullet check summary (not posted). Post to GitHub only when the user asks ([posting.md](posting.md)). For an explicitly selected local diff, compare against `RLinf/RPent:main` and stop after step 8 (writing in the user's language).
 
-Focus on correctness, clean design, reuse of what RPent and RLinf already have, and unnecessary divergence from `main`. Area checks live in [code](../code/SKILL.md), [docs](../docs/SKILL.md), and [robots](../robots/SKILL.md). Read [code/patterns.md](../code/patterns.md) and [reference.md](reference.md) before step 5.
+Focus on correctness, clean design, reuse of what HarnessVLA and RLinf already have, and unnecessary divergence from `main`. Area checks live in [code](../code/SKILL.md), [docs](../docs/SKILL.md), and [robots](../robots/SKILL.md). Read [code/patterns.md](../code/patterns.md) and [reference.md](reference.md) before step 5.
 
 ## 1. Set up
 
@@ -15,7 +15,7 @@ Cross-reference against `main` of `github.com/RLinf/RPent`, never the local work
 
 ```bash
 N=<PR number>
-REMOTE=$(git remote -v | awk '/github\.com[:\/]RLinf\/RPent(\.git)? \(fetch\)/ {print $1; exit}')
+REMOTE=$(git remote -v | awk '/github\.com[:\/]RLinf\/HarnessVLA(\.git)? \(fetch\)/ {print $1; exit}')
 git fetch "$REMOTE" main "pull/$N/head:pr-$N"
 BASE="$REMOTE/main"; PR_HEAD="pr-$N"
 SKILLS="$(git rev-parse --show-toplevel)/.agents/skills"
@@ -49,7 +49,7 @@ Read the PR description, linked issue, commits, and diff, and note:
 In the PR worktree:
 
 ```bash
-python3 "$SKILLS/route.py" list --base "$BASE"
+python3 "$SKILLS/route_project_checks.py" list --base "$BASE"
 ```
 
 Check every listed area in step 6; review unrouted files yourself in step 5.
@@ -59,7 +59,7 @@ Check every listed area in step 6; review unrouted files yourself in step 5.
 When a PR adds or changes a user-facing workflow (a new robot, action model, planner, tool, or feature with docs) or claims metrics, run a reproduction whenever this host has the hardware and assets:
 
 1. **Check prerequisites** from the PR's docs against the host (`nvidia-smi` first; never stop another user's job; verify install extras, checkpoints, simulator assets, or external endpoints).
-2. **Launch a fresh agent (never a fork)** in the background while you review, working in its own worktree at `$PR_HEAD`. Give it only the PR URL, head SHA, doc pages to follow, allowed hardware, and local install rules. It must follow only user docs, never open `rpent/`, `robots/`, or `tests/` to fill gaps, fix nothing, and report the minimal setup, first failure, every intervention, and bounded functional completion (`finish` + daemon cleanup) separately from native environment/benchmark success (`terminated`).
+2. **Launch a fresh agent (never a fork)** in the background while you review, working in its own worktree at `$PR_HEAD`. Give it only the PR URL, head SHA, doc pages to follow, allowed hardware, and local install rules. It must follow only user docs, never open `harnessvla/`, `robots/`, or `tests/` to fill gaps, fix nothing, and report the minimal setup, first failure, every intervention, and bounded functional completion (`finish` + daemon cleanup) separately from native environment/benchmark success (`terminated`).
 3. **If blocked**, state what hardware, assets, checkpoints, or credentials are missing (or report the user's run if provided).
 
 Never reproduce the PR yourself after reading the implementation. An undocumented step or failure is a `docs` finding; a passing run still requires step 6 checks on command clarity and workflow alignment. Unit tests and area scripts are not reproductions—put them in Check summary.
@@ -72,7 +72,7 @@ Work through [reference.md](reference.md) against [code/patterns.md](../code/pat
 |---|---|
 | `correctness` | bugs, edge cases, concurrency, cancellation, daemon/RPC lifecycle, refactor regressions |
 | `design` | extension points, containment, lazy imports, abstractions, test-driven guards, prompt/tool contracts, scope creep |
-| `reuse` | duplicated logic and the existing RPent or RLinf helper to reuse |
+| `reuse` | duplicated logic and the existing HarnessVLA or RLinf helper to reuse |
 | `tests` | unit/e2e coverage and layout, mocks, install extras, `pyproject.toml` conflicts, CI checks |
 | `docs` | docs-to-code accuracy, EN/ZH parity, README highlights, media/asset URLs, workflow usability |
 | `docs-style` | readability, conciseness, build/markup, prose/structure rules for page type and language |
@@ -86,11 +86,11 @@ Work through [reference.md](reference.md) against [code/patterns.md](../code/pat
 In the PR worktree, run the automated checks and follow each routed area's `SKILL.md § Check` judgment list:
 
 ```bash
-python3 "$SKILLS/route.py" check --base "$BASE"
+python3 "$SKILLS/route_project_checks.py" check --base "$BASE"
 python3 "$SKILLS/create-pr/lint_pr.py" lint --pr "$N"
 ```
 
-- **Docs readability pass (fresh agent)**: `docs/check.py` checks build, markup, symbols, and mechanical prose. Delegate the full EN/ZH reading to a **fresh agent (never a fork)** that sees only the changed doc pages, closest `main` sibling pages, and [docs/SKILL.md](../docs/SKILL.md) + `docs/rules/`—with no `rpent/`, `robots/`, or `toolkits/` source context. Prioritize readability and conciseness: flag (1) stiff prose or machine-translated/literal Chinese, (2) long-winded explanations, (3) internal code citations on user pages, (4) developer internals leaking into user guides or duplicating `development/`, (5) complex commands, (6) non-runnable placeholder examples (such as `example.com`), and (7) repeated negative-contrast framing ("not A, not B, but C" / "不是……而是……").
+- **Docs readability pass (fresh agent)**: `docs/check_docs_changes.py` checks build, markup, symbols, and mechanical prose. Delegate the full EN/ZH reading to a **fresh agent (never a fork)** that sees only the changed doc pages, closest `main` sibling pages, and [docs/SKILL.md](../docs/SKILL.md) + `docs/rules/`—with no `harnessvla/`, `robots/`, or `toolkits/` source context. Prioritize readability and conciseness: flag (1) stiff prose or machine-translated/literal Chinese, (2) long-winded explanations, (3) internal code citations on user pages, (4) developer internals leaking into user guides or duplicating `development/`, (5) complex commands, (6) non-runnable placeholder examples (such as `example.com`), and (7) repeated negative-contrast framing ("not A, not B, but C" / "不是……而是……").
 - **Script-to-category mapping**:
   - `tests`: `code/test-layout`, `robots/packaging`, `robots/e2e-syntax`, `robots/e2e-targets`
   - `design`: `robots/exports`, `robots/lazy-import`
@@ -101,13 +101,13 @@ python3 "$SKILLS/create-pr/lint_pr.py" lint --pr "$N"
 
 ## 7. Verify every finding
 
-Try to falsify each candidate before reporting it. Run cheap offline CPU checks in the PR worktree whenever possible (imports, `enumerate_robots()`, CLI `--help`, focused `pytest` cases, `docs/check.py`) instead of relying solely on static traces.
+Try to falsify each candidate before reporting it. Run cheap offline CPU checks in the PR worktree whenever possible (imports, `enumerate_robots()`, CLI `--help`, focused `pytest` cases, `docs/check_docs_changes.py`) instead of relying solely on static traces.
 
 - **confirmed**: proven by a run or a complete line-cited trace on `$PR_HEAD`.
 - **unresolved**: plausible, but needs missing hardware, assets, or author intent; state what settles it.
 - **dismissed**: cannot happen or matches `main`; drop silently (never list in the output).
 
-Merge findings with the same root cause into one finding listing affected locations. Assign severity strictly per [README.md § Findings](../README.md#findings): `critical` requires a concrete failure path (wrong result, crash, data loss, broken backend/robot, failed docs build, or uncompletable workflow); whole-page docs readability failures, developer internals leaking into user guides or duplicating `development/`, and non-runnable placeholder examples (such as `example.com`) are `major`, not `minor`; downgrade or drop speculative edge cases and low-value nits. If nothing survives, write `No findings.` and one line on what was checked.
+Merge findings with the same root cause into one finding listing affected locations. Assign severity strictly using the following severity definitions: `critical` requires a concrete failure path (wrong result, crash, data loss, broken backend/robot, failed docs build, or uncompletable workflow); whole-page docs readability failures, developer internals leaking into user guides or duplicating `development/`, and non-runnable placeholder examples (such as `example.com`) are `major`, not `minor`; downgrade or drop speculative edge cases and low-value nits. If nothing survives, write `No findings.` and one line on what was checked.
 
 ## 8. Report
 
@@ -132,7 +132,7 @@ Keep the output tight and free of repetition: print the main comment, then each 
 
 | ID | Severity | Category | Location | Summary | Status | Posted |
 |---|---|---|---|---|---|---|
-| F1 | critical | correctness | `rpent/x.py:42` | <one line> | confirmed | inline |
+| F1 | critical | correctness | `harnessvla/x.py:42` | <one line> | confirmed | inline |
 | F2 | major | docs | `docs/source-zh/...` | <one line> | confirmed | here |
 
 #### F2 · major · docs: <plain title>
@@ -153,7 +153,7 @@ Evidence: <one line: command and result, or trace; for unresolved, what settles 
 ````markdown
 ### Inline comments (posted on diff lines)
 
-`rpent/x.py:42`
+`harnessvla/x.py:42`
 
 **F1 · critical · correctness: <plain title>**
 
@@ -163,7 +163,7 @@ Evidence: <one line: command and result, or trace; for unresolved, what settles 
 ````markdown
 ## Check summary (not posted)
 
-- Checks: `route.py check` (<result>) · `lint_pr` (<result>) · tests (<command, hardware, result; or skipped + why>)
+- Checks: `route_project_checks.py check` (<result>) · `lint_pr` (<result>) · tests (<command, hardware, result; or skipped + why>)
 - Context: compared with <closest sibling on main>; <any area check that could not run and why>
 ````
 

@@ -399,5 +399,25 @@
       "properties": {},
       "type": "object"
     }
+  },
+  "pi05_act": {
+    "name": "pi05_act",
+    "description": "Execute an instruction with Pi0.5. Each chunk predicts 50 absolute dual-arm joint targets and executes the first 10, then replans from fresh observations. Completion means commands executed; inspect images to assess task progress.",
+    "input_schema": {
+      "properties": {
+        "instruction": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "chunks": {
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "instruction"
+      ],
+      "type": "object"
+    }
   }
 }

@@ -1,20 +1,10 @@
 # Copyright 2026 The RPent Authors.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     https://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
-"""Serve lossless RealSense frames for fixed-camera calibration."""
+# SPDX-License-Identifier: Apache-2.0
+
+# 提供无损 RealSense 图像服务，供固定相机标定采集使用。
+"""为固定相机标定提供无损 RealSense 图像。"""
 
 from __future__ import annotations
-
 import argparse
 import base64
 import json
@@ -22,27 +12,19 @@ import logging
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-
 import cv2
 import numpy as np
-from common import Record
+from calibration_samples_and_transforms import Record
 
 LOGGER = logging.getLogger(__name__)
 ROLES = ("base", "d455")
 
 
 class Stream:
-    """Own one RealSense pipeline and publish fresh frame snapshots."""
+    """管理 RealSense 管线并发布最新帧快照。"""
 
-    def __init__(
-        self,
-        role: str,
-        serial: str,
-        width: int,
-        height: int,
-        fps: int,
-    ) -> None:
-        """Start the color stream of one explicitly selected camera."""
+    def __init__(self, role: str, serial: str, width: int, height: int, fps: int) -> None:
+        """启动指定相机的彩色图像流。"""
         import pyrealsense2 as rs
 
         self.role, self.serial = role, serial
@@ -62,7 +44,7 @@ class Stream:
             raise
 
     def _capture(self) -> None:
-        """Publish lossless color images and intrinsic metadata for acquisition."""
+        """发布无损彩色图像和相机内参。"""
         while not self._stop.is_set():
             try:
                 frames = self.pipeline.wait_for_frames(3000)
@@ -83,11 +65,7 @@ class Stream:
                     "timestamp_domain": str(frame.get_frame_timestamp_domain()),
                     "width": intrinsics.width,
                     "height": intrinsics.height,
-                    "K": [
-                        [intrinsics.fx, 0, intrinsics.ppx],
-                        [0, intrinsics.fy, intrinsics.ppy],
-                        [0, 0, 1],
-                    ],
+                    "K": [[intrinsics.fx, 0, intrinsics.ppx], [0, intrinsics.fy, intrinsics.ppy], [0, 0, 1]],
                     "distortion_model": str(intrinsics.model),
                     "distortion": list(intrinsics.coeffs),
                     "png_b64": base64.b64encode(png).decode(),
@@ -100,7 +78,7 @@ class Stream:
                     self._stop.wait(0.2)
 
     def snapshot(self) -> Record:
-        """Return a fresh immutable-by-convention snapshot or reject stale frames."""
+        """返回最新帧快照，拒绝过期图像。"""
         with self._lock:
             raw = self._raw
         if raw is None or not 0 <= time.time() - raw["host_received_s"] <= 0.5:
@@ -108,7 +86,7 @@ class Stream:
         return raw
 
     def close(self) -> None:
-        """Stop the pipeline and join its capture thread."""
+        """停止相机管线并等待采集线程退出。"""
         self._stop.set()
         try:
             self.pipeline.stop()
@@ -118,13 +96,13 @@ class Stream:
 
 
 def make_handler(streams: dict[str, Stream]) -> type[BaseHTTPRequestHandler]:
-    """Build the raw camera handler consumed by the collector."""
+    """创建采集器使用的相机请求处理器。"""
 
     class Handler(BaseHTTPRequestHandler):
-        """Serve camera data from preexisting pipelines."""
+        """通过已有相机管线提供图像数据。"""
 
         def do_GET(self) -> None:
-            """Serve one fresh raw snapshot for the requested fixed camera."""
+            """返回指定固定相机的最新原始快照。"""
             path = self.path.split("?", 1)[0]
             role = path.removeprefix("/raw/")
             if role not in streams or path != f"/raw/{role}":
@@ -144,48 +122,34 @@ def make_handler(streams: dict[str, Stream]) -> type[BaseHTTPRequestHandler]:
             self.wfile.write(body)
 
         def log_message(self, format: str, *args: object) -> None:
-            """Route HTTP access messages to the module logger."""
+            """将 HTTP 访问记录写入模块日志。"""
             LOGGER.debug(format, *args)
 
     return Handler
 
 
 def main() -> None:
-    """Open only explicitly configured cameras and close them on every exit path."""
-    parser = argparse.ArgumentParser(description=__doc__)
+    """仅打开显式配置的相机，并在退出时关闭。"""
+    argument_parser = argparse.ArgumentParser(description=__doc__)
     for role in ROLES:
-        parser.add_argument(f"--{role.replace('_', '-')}-serial")
-    parser.add_argument("--port", type=int, default=8765)
-    parser.add_argument("--width", type=int, default=640)
-    parser.add_argument("--height", type=int, default=480)
-    parser.add_argument("--fps", type=int, default=15)
-    args = parser.parse_args()
-    devices = {
-        role: getattr(args, role + "_serial")
-        for role in ROLES
-        if getattr(args, role + "_serial")
-    }
+        argument_parser.add_argument(f"--{role.replace('_', '-')}-serial")
+    argument_parser.add_argument("--port", type=int, default=8765)
+    argument_parser.add_argument("--width", type=int, default=640)
+    argument_parser.add_argument("--height", type=int, default=480)
+    argument_parser.add_argument("--fps", type=int, default=15)
+    command_line_options = argument_parser.parse_args()
+    devices = {role: getattr(command_line_options, role + "_serial") for role in ROLES if getattr(command_line_options, role + "_serial")}
     if not devices or len(set(devices.values())) != len(devices):
-        parser.error(
-            "Specify at least one camera, with a different serial for each role"
-        )
-    if min(args.width, args.height, args.fps) <= 0 or not 1 <= args.port <= 65535:
-        parser.error("Image size and FPS must be positive; port must be 1..65535")
+        argument_parser.error("Specify at least one camera, with a different serial for each role")
+    if min(command_line_options.width, command_line_options.height, command_line_options.fps) <= 0 or not 1 <= command_line_options.port <= 65535:
+        argument_parser.error("Image size and FPS must be positive; port must be 1..65535")
     logging.basicConfig(level=logging.INFO)
     streams: dict[str, Stream] = {}
     try:
         for role, serial in devices.items():
-            streams[role] = Stream(
-                role,
-                serial,
-                args.width,
-                args.height,
-                args.fps,
-            )
-        with ThreadingHTTPServer(
-            ("127.0.0.1", args.port), make_handler(streams)
-        ) as server:
-            LOGGER.info("Camera service http://127.0.0.1:%d", args.port)
+            streams[role] = Stream(role, serial, command_line_options.width, command_line_options.height, command_line_options.fps)
+        with ThreadingHTTPServer(("127.0.0.1", command_line_options.port), make_handler(streams)) as server:
+            LOGGER.info("Camera service http://127.0.0.1:%d", command_line_options.port)
             server.serve_forever()
     except KeyboardInterrupt:
         LOGGER.info("Camera service stopped")

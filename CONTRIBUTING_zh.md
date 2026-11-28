@@ -1,15 +1,15 @@
-# 为 RPent 做贡献
+# 为 HarnessVLA 做贡献
 
 [English](CONTRIBUTING.md)
 
-感谢你关注 RPent！
+感谢你关注 HarnessVLA！
 
-RPent 欢迎社区贡献。无论是提交 bug、修复问题、完善测试和文档、优化性能，还是新增
+HarnessVLA 欢迎社区贡献。无论是提交 bug、修复问题、完善测试和文档、优化性能，还是新增
 planner、robot 或 tool 集成，都能帮助项目持续发展。
 
-集成新功能时，可以先阅读现有的[自定义 planner](docs/source-zh/rst_source/development/add_planner.rst)、
-[添加 robot](docs/source-zh/rst_source/development/add_robot.rst) 和
-[添加 primitive](docs/source-zh/rst_source/development/add_primitive.rst) 指南。
+集成新功能时，可以先阅读现有的[自定义 planner](harnessvla/planner/)、
+[添加 robot](tutorials/connect_your_arm.md) 和
+[添加 primitive](environments/real_world/dual_franka/planner_tools/) 指南。
 
 ## 1. 贡献流程
 
@@ -19,8 +19,8 @@ planner、robot 或 tool 集成，都能帮助项目持续发展。
 2. clone 自己的 fork，并将主仓库添加为 `upstream`：
 
    ```bash
-   git clone https://github.com/<your-username>/RPent.git
-   cd RPent
+   git clone https://github.com/<your-username>/HarnessVLA.git
+   cd HarnessVLA
    git remote add upstream https://github.com/RLinf/RPent.git
    ```
 
@@ -55,7 +55,7 @@ pre-commit install
 ```
 
 以上命令是不同选择；只安装当前改动涉及的 robot extra。各环境的具体配置见
-[安装指南](docs/source-zh/rst_source/get_started/quickstart.rst)。
+[安装指南](tutorials/run_libero.md)。
 
 ### 第 3 步：开发
 
@@ -67,7 +67,7 @@ pre-commit install
 - **修改共享模块、类和方法时检查职责与影响。** 确认改动符合原有职责，优先使用合适的现有扩展点，避免将环境专用逻辑或上层依赖放入底层公共组件。检查受影响的调用方、子类和后端，包括不使用新功能的实现；即使接口签名不变，也要核对行为、状态和生命周期是否改变。是否修改公共层应根据共享需求判断，不能只看功能大小。
 - **可选依赖只在使用处导入。** 例如，只在实际使用 RoboCasa 的代码中导入
   `robosuite`，不要在模块加载时导入。这样即使没有安装所有模拟器，
-  `import rpent`、robot 发现和 CLI help 仍然可用。集成专用依赖应放在可选 extra
+  `import harnessvla`、robot 发现和 CLI help 仍然可用。集成专用依赖应放在可选 extra
   中。
 - **保持已有接口和行为兼容。** 修改 API、命令行参数、配置或保存数据的格式时，检查已有调用和数据是否仍可使用。即使参数名称和类型不变，也要检查其含义、默认值和执行行为是否改变。确需改变现有用法时，说明影响和调整方式，并更新相关调用、测试和文档。
 - **改动应配套测试。** 新行为和 bug 修复应包含测试。refactor 应保持已有测试通过；
@@ -88,15 +88,15 @@ pre-commit run --all-files
 pytest tests/unit_tests -v
 
 # 开发时运行单个文件中的相关测试。
-pytest tests/unit_tests/rpent/cli/test_main_contracts.py -k xxx -x
+pytest tests/unit_tests/harnessvla/cli/test_main_contracts.py -k xxx -x
 ```
 
 如果检查失败或修改了文件，请检查这些变化并重新运行。
 
 用户可见行为发生变化时，请同步更新文档：
 
-- 遵循[文档风格指南](docs/STYLE_GUIDE.md)；
-- 中英文文档都覆盖该功能时，保持 `docs/source-en/` 和 `docs/source-zh/` 一致；
+- 遵循[文档风格指南](.agents/skills/docs/rules/base.md)；
+- 中英文文档都覆盖该功能时，保持 `tutorials/en/` 和 `tutorials/` 一致；
 - 公共 API 发生变化时，更新 docstring 和示例；
 - 安装、快速开始或对外展示的功能发生变化时，更新 README。
 
@@ -167,7 +167,6 @@ AI 辅助代码与其他贡献遵守相同的兼容性、文档、测试和质�
 
 需要协助或有问题，可以：
 
-- 在 [Issues](https://github.com/RLinf/RPent/issues) 中报告 bug；
-- 通过微信群联系维护者，入口见 [README](README.zh-CN.md)。
+- 在 [Issues](https://github.com/RLinf/RPent/issues) 中报告 bug。
 
-感谢你帮助 RPent 变得更加可靠、实用。
+感谢你帮助 HarnessVLA 变得更加可靠、实用。

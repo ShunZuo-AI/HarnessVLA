@@ -1,30 +1,19 @@
 # Copyright 2026 The RPent Authors.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     https://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
-"""RoboTwin corpus overrides through shared CLI/Dashboard preparation."""
+"""验证动作模型与经验库版本的匹配。
+
+RoboTwin corpus overrides through shared CLI/Dashboard preparation."""
 
 from argparse import Namespace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
-
 import huggingface_hub
 import pytest
-
-from robots.robotwin import memory
-from robots.robotwin.robot_spec import get_robot_spec
-from rpent.memory.loading import prepare_run_memory
+from environments.simulation.robotwin.register_robot_environment import get_robot_spec
+from environments.simulation.robotwin.task_memory import prepare_task_memory as memory
+from harnessvla.memory.prepare_run_memory import prepare_run_memory
 
 
 def args_for(**overrides):
@@ -57,8 +46,8 @@ def test_default_keeps_existing_corpus(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("version", ["auto", "Astra_reference"])
 def test_explicit_source_binds_selected_subtree(tmp_path, monkeypatch, version):
-    monkeypatch.setenv("RPENT_REPO_ROOT", str(tmp_path / "cache"))
-    monkeypatch.setenv("RPENT_MEMORY_HF_REPO", "ignored/repo")
+    monkeypatch.setenv("HARNESSVLA_REPO_ROOT", str(tmp_path / "cache"))
+    monkeypatch.setenv("HARNESSVLA_MEMORY_HF_REPO", "ignored/repo")
     snapshot = tmp_path / "hub" / ("a" * 40)
     prefix = "robotwin" if version == "auto" else f"robotwin/{version}"
     corpus = snapshot / prefix
@@ -95,51 +84,43 @@ def test_local_memory_is_unchanged(tmp_path, monkeypatch, explore):
 
 @pytest.mark.parametrize("dashboard", [False, True])
 def test_cli_and_dashboard_accept_explicit_version(dashboard):
-    from rpent.cli.main import _build_argparser
+    from harnessvla.cli.run_planner_session import build_argument_parser
 
-    parser = _build_argparser()
-    get_robot_spec().add_cli_args(parser, use_dashboard=dashboard)
-    task = (
-        ["--dashboard"]
-        if dashboard
-        else ["--task-name", "beat_block_hammer", "--seed", "1"]
-    )
-    args = parser.parse_args(
-        ["--robot", "robotwin", *task, "--memory-version", "Astra_reference"]
-    )
-    assert args.memory_version == "Astra_reference"
+    argument_parser = build_argument_parser()
+    get_robot_spec().add_cli_args(argument_parser, use_dashboard=dashboard)
+    task = ["--dashboard"] if dashboard else ["--task-name", "beat_block_hammer", "--seed", "1"]
+    command_line_options = argument_parser.parse_args(["--robot", "robotwin", *task, "--memory-version", "Astra_reference"])
+    assert command_line_options.memory_version == "Astra_reference"
 
 
 def test_wam_skips_hf_preparation(monkeypatch):
-    from rpent.cli.main import _build_argparser
+    from harnessvla.cli.run_planner_session import build_argument_parser
 
     monkeypatch.delenv("LINGBOT_MODEL_PATH", raising=False)
     sync, fetch = Mock(), Mock()
     monkeypatch.setattr(memory.MemoryManager, "sync", sync)
-    monkeypatch.setattr(memory, "prepare_explicit_source", fetch)
-    spec = get_robot_spec()
-    parser = _build_argparser()
-    spec.add_cli_args(parser, use_dashboard=False)
-    args = parser.parse_args(
-        [
-            "--robot",
-            "robotwin",
-            "--task-name",
-            "beat_block_hammer",
-            "--seed",
-            "1",
-            "--am-backend",
-            "fast-wam",
-            "--am-endpoint",
-            "http://localhost:8117",
-            "--memory-profile",
-            "local",
-        ]
-    )
-    spec.validate_args(args)
-    config = spec.parse_config(args)
-    prepare_run_memory(args, spec, config)
+    monkeypatch.setattr(memory, "cache_robot_memory_dataset", fetch)
+    robot_spec = get_robot_spec()
+    argument_parser = build_argument_parser()
+    robot_spec.add_cli_args(argument_parser, use_dashboard=False)
+    command_line_options = argument_parser.parse_args([
+        "--robot",
+        "robotwin",
+        "--task-name",
+        "beat_block_hammer",
+        "--seed",
+        "1",
+        "--am-backend",
+        "fast-wam",
+        "--am-endpoint",
+        "http://localhost:8117",
+        "--memory-profile",
+        "local",
+    ])
+    robot_spec.validate_args(command_line_options)
+    config = robot_spec.parse_config(command_line_options)
+    prepare_run_memory(command_line_options, robot_spec, config)
     assert Path(config.prompt_vars["memory_dir"]).name == "fast-wam"
-    assert args.memory_dir is None
+    assert command_line_options.memory_dir is None
     sync.assert_not_called()
     fetch.assert_not_called()

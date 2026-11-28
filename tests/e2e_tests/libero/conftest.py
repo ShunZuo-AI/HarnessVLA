@@ -1,40 +1,25 @@
 # Copyright 2026 The RPent Authors.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     https://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
+
+"""为本目录的测试提供 wam_argv、libero_scenario 等夹具。"""
 
 import os
 from pathlib import Path
-
 import pytest
-
-from tests.e2e_tests.libero.scenario import LiberoScenario
+from tests.e2e_tests.libero.libero_test_scenario import LiberoScenario
 
 
 @pytest.fixture(params=["cosmos-policy", "cosmos3", "fast-wam"])
 def wam_argv(request) -> list[str]:
-    """Select a provisioned worker without requiring Pi0.5 or SAM3 weights."""
-    from robots.libero.suites import suite_variant
+    """选择预置工作环境，无需模型权重。"""
+    from environments.simulation.libero.robot_tasks.select_task_suite import suite_variant
 
     backend = request.param
-    variable = {
-        "cosmos-policy": "RPENT_COSMOS_ENDPOINT",
-        "cosmos3": "RPENT_COSMOS3_ENDPOINT",
-        "fast-wam": "RPENT_FAST_WAM_ENDPOINT",
-    }[backend]
-    endpoint = os.getenv(variable)
-    if not endpoint:
+    variable = {"cosmos-policy": "HARNESSVLA_COSMOS_ENDPOINT", "cosmos3": "HARNESSVLA_COSMOS3_ENDPOINT", "fast-wam": "HARNESSVLA_FAST_WAM_ENDPOINT"}[backend]
+    model_endpoint = os.getenv(variable)
+    if not model_endpoint:
         pytest.skip(f"requires {variable} and LIBERO assets")
-    suite = os.getenv("RPENT_WAM_SUITE", "libero_spatial")
+    suite = os.getenv("HARNESSVLA_WAM_SUITE", "libero_spatial")
     return [
         "--suite",
         suite,
@@ -49,13 +34,10 @@ def wam_argv(request) -> list[str]:
         "--am-backend",
         backend,
         "--am-endpoint",
-        endpoint,
+        model_endpoint,
     ]
 
 
 @pytest.fixture(scope="session")
 def libero_scenario() -> LiberoScenario:
-    return LiberoScenario(
-        variant=os.environ["RPENT_LIBERO_VARIANT"],
-        output_dir=Path(os.environ["RPENT_E2E_OUTPUT_DIR"]),
-    )
+    return LiberoScenario(variant=os.environ["HARNESSVLA_LIBERO_VARIANT"], output_dir=Path(os.environ["HARNESSVLA_E2E_OUTPUT_DIR"]))

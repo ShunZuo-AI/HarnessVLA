@@ -1,44 +1,29 @@
 # Copyright 2026 The RPent Authors.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     https://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
-"""Offline Web transport with the real runtime connector, toolkit and runner."""
+"""验证网页操作员的输入和任务确认。
+
+Offline Web transport with the real runtime connector, toolkit and runner."""
 
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from types import SimpleNamespace
-
 import pytest
-
-from robots.dual_franka import robot_spec
-from robots.dual_franka.tasks import get_dual_franka_task
-from rpent.cli import dashboard
-from rpent.cli.main import _build_argparser
-from rpent.dashboard.server import DashboardServer
-from rpent.dashboard.state import DashboardState
-from rpent.planner.base import PlannerResult
+from environments.real_world.dual_franka import register_robot_environment as robot_spec
+from environments.real_world.dual_franka.robot_tasks.dual_arm_task_descriptions import get_dual_franka_task
+from harnessvla.cli import run_dashboard_session as dashboard
+from harnessvla.cli.run_planner_session import build_argument_parser
+from harnessvla.dashboard.dashboard_runtime_state import DashboardState
+from harnessvla.dashboard.dashboard_web_server import DashboardServer
+from harnessvla.planner.planner_interface import PlannerResult
 from tests.unit_tests.robots.dual_franka.test_exploration import FakeEnv
 
 
 @pytest.mark.parametrize(
-    "explore,verdict",
-    [(False, v) for v in ("success", "failure", "continue")]
-    + [(True, v) for v in ("success", "failure", "abort", "replace", "shutdown")],
+    "explore,verdict", [(False, v) for v in ("success", "failure", "continue")] + [(True, v) for v in ("success", "failure", "abort", "replace", "shutdown")]
 )
 @pytest.mark.parametrize("auto_merge", [True, False])
-def test_web_confirmation_and_task_completion(
-    tmp_path, monkeypatch, dual_franka_robot_config, explore, verdict, auto_merge
-):
+def test_web_confirmation_and_task_completion(tmp_path, monkeypatch, dual_franka_robot_config, explore, verdict, auto_merge):
     fake_env = FakeEnv()
 
     def rpc_call(name, *, kwargs=None, **options):
@@ -47,30 +32,27 @@ def test_web_confirmation_and_task_completion(
         if name == "env.get_observation":
             return {**fake_env.get_observation(), "states": []}
         if name == "env.move_delta":
-            return fake_env.move_delta(kwargs["arm"], kwargs["delta_xyz"])
+            return fake_env.move_arm_by_xyz_offset(kwargs["arm"], kwargs["delta_xyz"])
         return getattr(fake_env, name.removeprefix("env."))()
 
-    rpc = SimpleNamespace(call=rpc_call)
-    monkeypatch.setattr(robot_spec, "try_spawn_server", lambda *a: (None, rpc))
+    rpc_client = SimpleNamespace(call=rpc_call)
+    monkeypatch.setattr(robot_spec, "try_spawn_server", lambda *a: (None, rpc_client))
     monkeypatch.setattr(robot_spec, "try_wait_server", lambda *a, **kw: kw["post_fn"]())
     spec = robot_spec.get_robot_spec()
-    parser = _build_argparser()
-    spec.add_cli_args(parser, use_dashboard=True)
-    args = parser.parse_args(
-        ["--robot", "dual_franka", "--dashboard", "--task-id", "1"]
-        + ([] if auto_merge else ["--no-auto-merge-memory"])
+    argument_parser = build_argument_parser()
+    spec.add_cli_args(argument_parser, use_dashboard=True)
+    command_line_options = argument_parser.parse_args(
+        ["--robot", "dual_franka", "--dashboard", "--task-id", "1"] + ([] if auto_merge else ["--no-auto-merge-memory"])
     )
-    args.robot_config = str(dual_franka_robot_config)
-    args.memory_dir, args.memory_profile = str(tmp_path / "memory"), "local"
-    args.explore, args.explore_sessions = explore, 2
+    command_line_options.robot_config = str(dual_franka_robot_config)
+    command_line_options.memory_dir, command_line_options.memory_profile = (str(tmp_path / "memory"), "local")
+    command_line_options.explore, command_line_options.explore_sessions = explore, 2
     tag = f"dual_franka_{get_dual_franka_task(1).name}"
     old_task = tmp_path / "memory/task-specific"
     old_task.mkdir(parents=True)
     for name in ("dual_franka_t1.json", "dual_franka_t1_recipe.jsonl"):
         (old_task / name).write_text("old task record")
-    state = DashboardState(
-        output_dir=tmp_path, dashboard_spec=spec.resolve_dashboard(args)
-    )
+    state = DashboardState(output_dir=tmp_path, dashboard_spec=spec.resolve_dashboard(command_line_options))
     state.shared_services_ready()
     state.request_task({"task_id": 1})
     claimed = state.wait_for_task(0)
@@ -98,19 +80,12 @@ def test_web_confirmation_and_task_completion(
             )
         assert fake_env.resets == 0
         assert "request_scene_reset" in {t.name for t in toolkit.list_tools()}
-        endpoint = next(
-            r.endpoint
-            for r in DashboardServer(state=state)._app.routes
-            if r.path == "/api/session/messages" and "POST" in r.methods
-        )
+        endpoint = next(r.endpoint for r in DashboardServer(state=state)._app.routes if r.path == "/api/session/messages" and "POST" in r.methods)
 
         def context():
             snapshot = state.snapshot()
-            op = snapshot["operator"]
-            return {
-                "generation": snapshot["task_generation"],
-                "request_id": (op["pending"] or {}).get("id"),
-            }
+            operation = snapshot["operator"]
+            return {"generation": snapshot["task_generation"], "request_id": (operation["pending"] or {}).get("id")}
 
         def send(text, ctx=None):
             payload = {"text": text, "operator_context": ctx or context()}
@@ -122,10 +97,7 @@ def test_web_confirmation_and_task_completion(
                 future = pool.submit(call, "request_scene_reset", {"reason": "test"})
                 assert ready.wait(3)
                 ctx = context()
-                for stale in (
-                    {**ctx, "generation": ctx["generation"] - 1},
-                    {**ctx, "request_id": "expired"},
-                ):
+                for stale in ({**ctx, "generation": ctx["generation"] - 1}, {**ctx, "request_id": "expired"}):
                     assert send("/done", stale) == 422
                 assert send("/success", ctx) == 422
                 assert fake_env.resets == 0
@@ -143,7 +115,7 @@ def test_web_confirmation_and_task_completion(
                 assert send("/success", {**ctx, "request_id": "expired"}) == 422
                 if verdict in {"replace", "shutdown"}:
                     if verdict == "replace":
-                        assert send("/rpent-task 2") == 202
+                        assert send("/harnessvla-task 2") == 202
                         assert send("/success") == 422
                     else:
                         state.request_shutdown()
@@ -155,9 +127,7 @@ def test_web_confirmation_and_task_completion(
                     assert send("/" + verdict, ctx) == 202
                     assert send("/" + verdict, ctx) == 422
                 response = pending.result(3)
-                assert state.task_replacement_requested is (
-                    explore and verdict != "shutdown"
-                )
+                assert state.task_replacement_requested is (explore and verdict != "shutdown")
                 if not explore:
                     assert not response.is_error and response.data["status"] == verdict
                     assert not toolkit.direct_verdict_requested
@@ -173,11 +143,9 @@ def test_web_confirmation_and_task_completion(
                 reader.close()
         return PlannerResult()
 
-    monkeypatch.setattr(
-        dashboard, "build_planner", lambda *a, **kw: SimpleNamespace(solve=solve)
-    )
-    result = dashboard._run_dashboard_task(
-        args=args,
+    monkeypatch.setattr(dashboard, "build_planner", lambda *a, **kw: SimpleNamespace(solve=solve))
+    result = dashboard.run_dashboard_task(
+        args=command_line_options,
         robot_spec=spec,
         state=state,
         claimed=claimed,
@@ -188,12 +156,8 @@ def test_web_confirmation_and_task_completion(
     assert result is None
     assert len(calls) == 1 and len(fake_env.moves) == 1 and state.operator is None
     assert (state.wait_for_task(0) is not None) is (verdict == "replace")
-    assert (tmp_path / "memory/global/lesson.md").is_file() == (
-        explore and auto_merge and verdict in {"success", "failure"}
-    )
+    assert (tmp_path / "memory/global/lesson.md").is_file() == (explore and auto_merge and verdict in {"success", "failure"})
     for name in (f"{tag}.json", f"{tag}_recipe.jsonl"):
-        assert (tmp_path / "memory/task-specific" / name).is_file() == (
-            explore and auto_merge and verdict == "success"
-        )
+        assert (tmp_path / "memory/task-specific" / name).is_file() == (explore and auto_merge and verdict == "success")
     for name in ("dual_franka_t1.json", "dual_franka_t1_recipe.jsonl"):
         assert (old_task / name).read_text() == "old task record"

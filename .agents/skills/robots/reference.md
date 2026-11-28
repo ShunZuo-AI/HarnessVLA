@@ -2,22 +2,22 @@
 
 Concrete shapes for [SKILL.md](SKILL.md). Always verify against the current source on `main` before copying.
 
-## 1. Lazy package exports (`robots/<robot>/__init__.py`)
+## 1. Lazy package exports (`environments/<category>/<robot>/__init__.py`)
 
-Prefer `__getattr__` so `import robots.<robot>` or `enumerate_robots()` does not import heavyweight dependencies:
+Prefer `__getattr__` so `import environments.<category>.<robot>` or `enumerate_robots()` does not import heavyweight dependencies:
 
 ```python
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from robots.my_robot.robot_spec import get_robot_spec, get_toolkit
+    from environments.simulation.my_robot.register_robot_environment import get_robot_spec, get_toolkit
 
 __all__ = ["get_robot_spec", "get_toolkit"]
 
 
 def __getattr__(name: str) -> Any:
     if name in __all__:
-        from robots.my_robot import robot_spec
+        from environments.simulation.my_robot import robot_spec
 
         return getattr(robot_spec, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
@@ -25,7 +25,7 @@ def __getattr__(name: str) -> Any:
 
 ## 2. Owned daemons vs. borrowed endpoints (`init_runtime`)
 
-Use `rpent/robots/runtime.py` helpers so startup failure tears down earlier owned daemons and never touches externally started endpoints:
+Use `harnessvla/robots/manage_robot_services.py` helpers so startup failure tears down earlier owned daemons and never touches externally started endpoints:
 
 ```python
 daemons: dict[str, ProcessDaemon] = {}
@@ -40,13 +40,13 @@ When `components` (`set[str] | None`) is passed by the Dashboard, start only the
 - Put integration-only dependencies under `[project.optional-dependencies]`:
   ```toml
   my_robot = [
-      "rpent[rlinf]",
+      "harnessvla[rlinf]",
       "upstream-pkg @ git+https://github.com/RLinf/upstream.git@rpent",
   ]
   ```
 - When a robot extra pins incompatible `torch`, `transformers`, `numpy`, or `robosuite` versions, add pairs to `[tool.uv] conflicts`.
 - If a robot needs `uv` resolver overrides that must not affect other robots, put them in `requirements/<robot>-override.txt` (following `requirements/robodojo-override.txt`) and document `--override` in the simulator guide.
-- Keep `include = ["rpent*", "robots", "robots.*", "toolkits", "toolkits.*"]` in `[tool.setuptools.packages.find]` and list any non-Python prompt/config/guide assets under `[tool.setuptools.package-data]`.
+- Keep `include = ["harnessvla*", "environments", "environments.*", "toolkits", "toolkits.*"]` in `[tool.setuptools.packages.find]` and list any non-Python prompt/config/guide assets under `[tool.setuptools.package-data]`.
 
 ## 4. GPU E2E runner and workflow wiring
 

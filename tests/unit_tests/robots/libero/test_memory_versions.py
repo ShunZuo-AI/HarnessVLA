@@ -1,18 +1,9 @@
 # Copyright 2026 The RPent Authors.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     https://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
-"""Version selection, download boundaries and cache failure behavior."""
+"""验证动作模型与经验库版本的匹配。
+
+Version selection, download boundaries and cache failure behavior."""
 
 import hashlib
 import json
@@ -21,20 +12,12 @@ from argparse import Namespace
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
-
 import huggingface_hub
 import pytest
-
-from robots.libero import memory as memory_cli
-from robots.libero.memory import (
-    ASTRA,
-    GPT5,
-    replay_directory,
-    select_version,
-    sync_version,
-)
-from robots.libero.robot_spec import get_robot_spec
-from rpent.memory import loading
+from environments.simulation.libero.register_robot_environment import get_robot_spec
+from environments.simulation.libero.robot_tasks import prepare_task_memory as memory_cli
+from environments.simulation.libero.robot_tasks.prepare_task_memory import ASTRA, GPT5, replay_directory, select_version, sync_version
+from harnessvla.memory import prepare_run_memory as loading
 
 
 @pytest.mark.parametrize(
@@ -64,7 +47,7 @@ def test_codex_environment_precedence(monkeypatch):
 
 @pytest.fixture
 def hub(tmp_path, monkeypatch):
-    monkeypatch.delenv("RPENT_MEMORY_HF_REPO", raising=False)
+    monkeypatch.delenv("HARNESSVLA_MEMORY_HF_REPO", raising=False)
     monkeypatch.delenv("HF_HUB_OFFLINE", raising=False)
     snapshot = tmp_path / "hub"
     files = {}
@@ -86,35 +69,18 @@ def hub(tmp_path, monkeypatch):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content)
         files[version] = {
-            "files": {
-                name: hashlib.sha256(content.encode()).hexdigest()
-                for name, content in contents.items()
-            },
+            "files": {name: hashlib.sha256(content.encode()).hexdigest() for name, content in contents.items()},
             "source_files": {"old/original.md": "0" * 64},
         }
     manifest = snapshot / "libero/manifest.json"
     manifest.write_text(json.dumps({"versions": files}))
-    state = SimpleNamespace(
-        sha="a" * 40,
-        calls=[],
-        info_calls=[],
-        fail=False,
-        download_fail=False,
-        snapshot=snapshot,
-    )
+    state = SimpleNamespace(sha="a" * 40, calls=[], info_calls=[], fail=False, download_fail=False, snapshot=snapshot)
 
     def info(*args, **kwargs):
         state.info_calls.append({"repo_id": args[0], **kwargs})
         if state.fail:
             raise ConnectionError("offline")
-        return SimpleNamespace(
-            sha=state.sha,
-            siblings=[
-                SimpleNamespace(rfilename=str(p.relative_to(snapshot)))
-                for p in snapshot.rglob("*")
-                if p.is_file()
-            ],
-        )
+        return SimpleNamespace(sha=state.sha, siblings=[SimpleNamespace(rfilename=str(p.relative_to(snapshot))) for p in snapshot.rglob("*") if p.is_file()])
 
     def download(*args, **kwargs):
         state.calls.append(kwargs)
@@ -122,13 +88,9 @@ def hub(tmp_path, monkeypatch):
             raise ConnectionError("interrupted transfer")
         return str(snapshot)
 
-    monkeypatch.setattr(
-        huggingface_hub, "HfApi", lambda: SimpleNamespace(repo_info=info)
-    )
+    monkeypatch.setattr(huggingface_hub, "HfApi", lambda: SimpleNamespace(repo_info=info))
     monkeypatch.setattr(huggingface_hub, "snapshot_download", download)
-    monkeypatch.setattr(
-        huggingface_hub, "hf_hub_download", lambda *a, **k: str(manifest)
-    )
+    monkeypatch.setattr(huggingface_hub, "hf_hub_download", lambda *a, **k: str(manifest))
     return state
 
 
@@ -161,14 +123,10 @@ def test_pinned_revisions_and_repositories_never_share_fallback(hub, tmp_path):
     with pytest.raises(RuntimeError):
         sync_version(version=ASTRA, revision="c" * 40, cache_dir=cache)
     with pytest.raises(RuntimeError):
-        sync_version(
-            version=ASTRA, revision=hub.sha, repo_id="other/repo", cache_dir=cache
-        )
+        sync_version(version=ASTRA, revision=hub.sha, repo_id="other/repo", cache_dir=cache)
 
 
-def test_pinned_cache_extra_global_is_rejected_offline_and_rebuilt_online(
-    hub, tmp_path, monkeypatch
-):
+def test_pinned_cache_extra_global_is_rejected_offline_and_rebuilt_online(hub, tmp_path, monkeypatch):
     options = {"version": ASTRA, "revision": hub.sha, "cache_dir": tmp_path / "cache"}
     root = sync_version(**options)
     extra = root / "global" / "unlisted.md"
@@ -186,45 +144,24 @@ def test_pinned_cache_extra_global_is_rejected_offline_and_rebuilt_online(
 
 @pytest.mark.parametrize("dashboard", [False, True])
 @pytest.mark.parametrize("mode", ["local", "explore"])
-@pytest.mark.parametrize(
-    ("option", "value"),
-    [("--memory-version", ASTRA), ("--memory-repo", "RLinf/RPent-memory@" + "a" * 40)],
-)
-def test_local_version_conflict_fails_before_services(
-    dashboard, mode, option, value, monkeypatch, capsys
-):
-    from rpent.cli import dashboard as dashboard_cli
-    from rpent.cli import main as run_cli
+@pytest.mark.parametrize(("option", "value"), [("--memory-version", ASTRA), ("--memory-repo", "RLinf/RPent-memory@" + "a" * 40)])
+def test_local_version_conflict_fails_before_services(dashboard, mode, option, value, monkeypatch, capsys):
+    from harnessvla.cli import run_dashboard_session as dashboard_cli
+    from harnessvla.cli import run_planner_session as run_cli
 
     def unexpected(*args, **kwargs):
         pytest.fail("Invalid memory options must not start services")
 
     monkeypatch.setattr(dashboard_cli, "run_dashboard_session", unexpected)
     monkeypatch.setattr(run_cli, "build_planner", unexpected)
-    options = (
-        ["--dashboard"] if dashboard else ["--suite", "libero_object", "--task", "0"]
-    )
+    options = ["--dashboard"] if dashboard else ["--suite", "libero_object", "--task", "0"]
     monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "rpent",
-            "--robot",
-            "libero",
-            *(["--memory-profile", "local"] if mode == "local" else ["--explore"]),
-            option,
-            value,
-            *options,
-        ],
+        sys, "argv", ["harnessvla", "--robot", "libero", *(["--memory-profile", "local"] if mode == "local" else ["--explore"]), option, value, *options]
     )
     with pytest.raises(SystemExit) as exc:
         run_cli.main()
     assert exc.value.code == 2
-    expected = (
-        "--memory-repo requires HF evaluation"
-        if option == "--memory-repo"
-        else "--memory-version requires --memory-profile hf"
-    )
+    expected = "--memory-repo requires HF evaluation" if option == "--memory-repo" else "--memory-version requires --memory-profile hf"
     assert expected in capsys.readouterr().err
 
 
@@ -260,17 +197,10 @@ def test_output_copy_and_versions_do_not_overwrite_each_other(hub, tmp_path):
     from concurrent.futures import ThreadPoolExecutor
 
     with ThreadPoolExecutor() as executor:
-        roots = list(
-            executor.map(
-                lambda v: sync_version(version=v, cache_dir=tmp_path / "cache"),
-                [GPT5, ASTRA],
-            )
-        )
+        roots = list(executor.map(lambda v: sync_version(version=v, cache_dir=tmp_path / "cache"), [GPT5, ASTRA]))
     assert [(p / "MEMORY.md").read_text() for p in roots] == [GPT5, ASTRA]
     out = tmp_path / "export"
-    assert (
-        sync_version(version=ASTRA, cache_dir=tmp_path / "cache", output_dir=out) == out
-    )
+    assert sync_version(version=ASTRA, cache_dir=tmp_path / "cache", output_dir=out) == out
     assert (out / "MEMORY.md").read_text() == ASTRA
     with pytest.raises(ValueError, match="already exists"):
         sync_version(version=GPT5, cache_dir=tmp_path / "cache", output_dir=out)
@@ -279,9 +209,7 @@ def test_output_copy_and_versions_do_not_overwrite_each_other(hub, tmp_path):
 def test_local_explore_conflicts_and_replay(tmp_path, monkeypatch):
     for profile, explore in [("local", False), ("local", True), ("hf", True)]:
         with pytest.raises(ValueError, match="requires"):
-            memory_cli.validate_options(
-                Namespace(memory_version=ASTRA, memory_profile=profile, explore=explore)
-            )
+            memory_cli.validate_options(Namespace(memory_version=ASTRA, memory_profile=profile, explore=explore))
     with pytest.raises(ValueError, match="no Flash"):
         replay_directory(tmp_path)
     task_card = tmp_path / "task_card"
@@ -290,82 +218,69 @@ def test_local_explore_conflicts_and_replay(tmp_path, monkeypatch):
     assert replay_directory(tmp_path) == task_card
 
 
-def test_task_model_changes_resolve_root_again_without_changing_effort(
-    hub, tmp_path, monkeypatch
-):
-    from robots.libero import robot_spec, toolkit
-    from rpent.cli import main as run_cli
-    from rpent.dashboard.events import NullDashboardEventSink
+def test_task_model_changes_resolve_root_again_without_changing_effort(hub, tmp_path, monkeypatch):
+    from environments.simulation.libero import register_robot_environment as robot_spec
+    from environments.simulation.libero.planner_tools import planner_tool_registration as toolkit
+    from harnessvla.cli import run_planner_session as run_cli
+    from harnessvla.dashboard.dashboard_events import NullDashboardEventSink
 
     monkeypatch.setattr(memory_cli, "get_memory_dir", lambda _: tmp_path / "cache")
     monkeypatch.setattr(toolkit, "LiberoToolkit", lambda **kw: SimpleNamespace(**kw))
     spec = robot_spec.get_robot_spec()
-    parser = run_cli._build_argparser()
-    spec.add_cli_args(parser, use_dashboard=False)
-    args = parser.parse_args(
-        [
-            "--robot",
-            "libero",
-            "--suite",
-            "libero_object_task",
-            "--task",
-            "0",
-            "--planner",
-            "codex",
-            "--reasoning-effort",
-            "low",
-            "--output-dir",
-            str(tmp_path / "run"),
-        ]
-    )
+    argument_parser = run_cli.build_argument_parser()
+    spec.add_cli_args(argument_parser, use_dashboard=False)
+    command_line_options = argument_parser.parse_args([
+        "--robot",
+        "libero",
+        "--suite",
+        "libero_object_task",
+        "--task",
+        "0",
+        "--planner",
+        "codex",
+        "--reasoning-effort",
+        "low",
+        "--output-dir",
+        str(tmp_path / "run"),
+    ])
     for model, version in [("gpt-5.5", GPT5), ("gpt-6-astra", ASTRA)]:
-        args.model = model
-        config = spec.parse_config(args)
-        loading.prepare_run_memory(args, spec, config)
+        command_line_options.model = model
+        config = spec.parse_config(command_line_options)
+        loading.prepare_run_memory(command_line_options, spec, config)
         root = config.prompt_vars["memory_dir"]
         assert root.name == version
-        assert args.reasoning_effort == "low"
-        prompt = spec.prompts.render(
-            "system", variables={**config.prompt_vars, "output_dir": config.output_dir}
-        )
+        assert command_line_options.reasoning_effort == "low"
+        prompt = spec.prompts.render("system", variables={**config.prompt_vars, "output_dir": config.output_dir})
         assert str(root / "MEMORY.md") in prompt
         assert "MULTI-ATTEMPT EXPLORE MODE" not in prompt
-        bound = robot_spec.get_toolkit(
-            runtime_kwargs={},
-            dashboard_events=NullDashboardEventSink(),
-            config=config,
-        )
+        bound = robot_spec.get_toolkit(runtime_kwargs={}, dashboard_events=NullDashboardEventSink(), config=config)
         assert bound.memory.root == root.resolve()
         assert (bound.memory.root / "MEMORY.md").read_text() == version
 
     downloaded = len(hub.calls)
-    args.memory_profile = "local"
-    args.memory_dir = str(root)
+    command_line_options.memory_profile = "local"
+    command_line_options.memory_dir = str(root)
     for explore in (False, True):
-        args.explore = explore
-        config = spec.parse_config(args)
-        loading.prepare_run_memory(args, spec, config)
+        command_line_options.explore = explore
+        config = spec.parse_config(command_line_options)
+        loading.prepare_run_memory(command_line_options, spec, config)
         assert config.prompt_vars["memory_dir"] == str(root)
-        prompt = spec.prompts.render(
-            "system", variables={**config.prompt_vars, "output_dir": config.output_dir}
-        )
+        prompt = spec.prompts.render("system", variables={**config.prompt_vars, "output_dir": config.output_dir})
         assert str(root / "MEMORY.md") in prompt
         assert ("MULTI-ATTEMPT EXPLORE MODE" in prompt) is explore
     assert len(hub.calls) == downloaded
 
 
 @pytest.mark.parametrize("revision", [None, "a" * 40])
-def test_cli_selects_root_before_planner_or_services(
-    hub, tmp_path, monkeypatch, revision
-):
-    from rpent.cli import main as run_cli
+def test_cli_selects_root_before_planner_or_services(hub, tmp_path, monkeypatch, revision):
+    from harnessvla.cli import run_planner_session as run_cli
 
     monkeypatch.setattr(memory_cli, "get_memory_dir", lambda _: tmp_path / "cache")
     monkeypatch.setattr(
         sys,
         "argv",
         [
-            "rpent",
+            "harnessvla",
             "--robot",
             "libero",
             "--suite",
@@ -396,33 +311,29 @@ def test_cli_selects_root_before_planner_or_services(
 
 
 @pytest.mark.parametrize("revision", [None, "a" * 40])
-def test_dashboard_selects_claimed_model_before_task_runtime(
-    hub, tmp_path, monkeypatch, revision
-):
-    from rpent.cli import dashboard
-    from rpent.cli import main as run_cli
-    from rpent.dashboard.state import ClaimedTask
+def test_dashboard_selects_claimed_model_before_task_runtime(hub, tmp_path, monkeypatch, revision):
+    from harnessvla.cli import run_dashboard_session as dashboard
+    from harnessvla.cli import run_planner_session as run_cli
+    from harnessvla.dashboard.dashboard_runtime_state import ClaimedTask
 
     monkeypatch.setattr(memory_cli, "get_memory_dir", lambda _: tmp_path / "cache")
-    spec = get_robot_spec()
-    parser = run_cli._build_argparser()
-    spec.add_cli_args(parser, use_dashboard=True)
-    args = parser.parse_args(
-        [
-            "--robot",
-            "libero",
-            "--dashboard",
-            "--planner",
-            "codex",
-            "--model",
-            "gpt-5.5",
-            *(["--memory-repo", f"RLinf/RPent-memory@{revision}"] if revision else []),
-        ]
-    )
+    robot_spec = get_robot_spec()
+    argument_parser = run_cli.build_argument_parser()
+    robot_spec.add_cli_args(argument_parser, use_dashboard=True)
+    command_line_options = argument_parser.parse_args([
+        "--robot",
+        "libero",
+        "--dashboard",
+        "--planner",
+        "codex",
+        "--model",
+        "gpt-5.5",
+        *(["--memory-repo", f"RLinf/RPent-memory@{revision}"] if revision else []),
+    ])
     configs = []
 
     def parse_config(task_args):
-        config = spec.parse_config(task_args)
+        config = robot_spec.parse_config(task_args)
         configs.append(config)
         return config
 
@@ -434,39 +345,27 @@ def test_dashboard_selects_claimed_model_before_task_runtime(
         raise RuntimeError("stop after verifying selected root before task startup")
 
     state = SimpleNamespace(task_replacement_requested=False)
-    error = dashboard._run_dashboard_task(
-        args=args,
-        robot_spec=replace(spec, parse_config=parse_config, init_runtime=init_runtime),
+    error = dashboard.run_dashboard_task(
+        args=command_line_options,
+        robot_spec=replace(robot_spec, parse_config=parse_config, init_runtime=init_runtime),
         state=state,
-        claimed=ClaimedTask(
-            number=1,
-            request={
-                "model": "gpt-6-astra",
-                "suite": "libero_object_task",
-                "task": 0,
-            },
-            output_dir=tmp_path / "run",
-        ),
+        claimed=ClaimedTask(number=1, request={"model": "gpt-6-astra", "suite": "libero_object_task", "task": 0}, output_dir=tmp_path / "run"),
         shared_runtime_kwargs={},
         unique_components=set(),
         session_root=tmp_path,
     )
     assert "stop after verifying selected root" in error
-    assert args.model == "gpt-5.5"
+    assert command_line_options.model == "gpt-5.5"
     assert len(hub.calls) == 1
     assert hub.info_calls[-1]["revision"] == (revision or "main")
 
 
-def test_flash_prepares_the_version_with_published_replay_assets(
-    hub, tmp_path, monkeypatch
-):
+def test_flash_prepares_the_version_with_published_replay_assets(hub, tmp_path, monkeypatch):
     monkeypatch.setattr(memory_cli, "get_memory_dir", lambda _: tmp_path / "cache")
-    spec = get_robot_spec()
-    args = Namespace(
-        planner="flash", model="gpt-6-astra", memory_version="auto", memory_repo=None
-    )
+    robot_spec = get_robot_spec()
+    args = Namespace(planner="flash", model="gpt-6-astra", memory_version="auto", memory_repo=None)
     config = SimpleNamespace(prompt_vars={}, output_dir=tmp_path / "run")
-    loading.prepare_run_memory(args, spec, config)
+    loading.prepare_run_memory(args, robot_spec, config)
     root = config.prompt_vars["memory_dir"]
     assert root.name == GPT5
     assert replay_directory(root) == root / "task_card"
@@ -474,7 +373,7 @@ def test_flash_prepares_the_version_with_published_replay_assets(
 
     args.memory_version = ASTRA
     with pytest.raises(ValueError, match="has no Flash/Task Card replay assets"):
-        loading.prepare_run_memory(args, spec, config)
+        loading.prepare_run_memory(args, robot_spec, config)
     assert len(hub.calls) == 1
 
 
@@ -489,10 +388,8 @@ def test_flash_prepares_the_version_with_published_replay_assets(
     ],
 )
 @pytest.mark.parametrize("revision", [None, "a" * 40])
-def test_sync_and_run_use_same_model_selection(
-    options, expected, revision, monkeypatch, tmp_path
-):
-    from rpent.cli import main as run_cli
+def test_sync_and_run_use_same_model_selection(options, expected, revision, monkeypatch, tmp_path):
+    from harnessvla.cli import run_planner_session as run_cli
 
     monkeypatch.setenv("CODEX_MODEL", "gpt-6-astra")
     selected = []
@@ -503,23 +400,19 @@ def test_sync_and_run_use_same_model_selection(
 
     monkeypatch.setattr(memory_cli, "sync_version", sync)
     sync_options = ["--revision", revision] if revision is not None else []
-    run_options = (
-        ["--memory-repo", f"RLinf/RPent-memory@{revision}"]
-        if revision is not None
-        else []
-    )
+    run_options = ["--memory-repo", f"RLinf/RPent-memory@{revision}"] if revision is not None else []
     assert memory_cli.main(["sync", *options, *sync_options]) == 0
 
-    parser = run_cli._build_argparser()
-    get_robot_spec().add_cli_args(parser, use_dashboard=True)
-    args = parser.parse_args(["--robot", "libero", *options, *run_options])
+    argument_parser = run_cli.build_argument_parser()
+    get_robot_spec().add_cli_args(argument_parser, use_dashboard=True)
+    command_line_options = argument_parser.parse_args(["--robot", "libero", *options, *run_options])
     config = SimpleNamespace(prompt_vars={}, output_dir=tmp_path / "run")
-    spec = get_robot_spec()
-    loading.prepare_run_memory(args, spec, config)
+    robot_spec = get_robot_spec()
+    loading.prepare_run_memory(command_line_options, robot_spec, config)
     assert selected == [(expected, revision or "main")] * 2
     assert config.prompt_vars["memory_dir"] == tmp_path / expected
-    if args.planner == "codex":
-        assert args.model == ("gpt-5.5" if "--model" in options else "gpt-6-astra")
+    if command_line_options.planner == "codex":
+        assert command_line_options.model == ("gpt-5.5" if "--model" in options else "gpt-6-astra")
 
 
 def test_manifest_published_file_set_is_required(hub, tmp_path):
@@ -547,34 +440,27 @@ def test_legacy_cache_cannot_bypass_versioned_source_requirement(hub, tmp_path):
 
 def test_run_revision_uses_its_own_verified_cache_offline(hub, tmp_path, monkeypatch):
     monkeypatch.setattr(memory_cli, "get_memory_dir", lambda _: tmp_path / "cache")
-    args = Namespace(
-        planner="api",
-        model="openai:gpt-6-astra",
-        memory_version=ASTRA,
-        memory_repo=f"RLinf/RPent-memory@{hub.sha}",
-    )
-    spec = get_robot_spec()
+    args = Namespace(planner="api", model="openai:gpt-6-astra", memory_version=ASTRA, memory_repo=f"RLinf/RPent-memory@{hub.sha}")
+    robot_spec = get_robot_spec()
     first = SimpleNamespace(prompt_vars={}, output_dir=tmp_path / "run")
-    loading.prepare_run_memory(args, spec, first)
+    loading.prepare_run_memory(args, robot_spec, first)
     first_revision = hub.sha
 
     hub.sha = "b" * 40
     args.memory_repo = f"RLinf/RPent-memory@{hub.sha}"
     second = SimpleNamespace(prompt_vars={}, output_dir=tmp_path / "run")
-    loading.prepare_run_memory(args, spec, second)
+    loading.prepare_run_memory(args, robot_spec, second)
     assert first.prompt_vars["memory_dir"] != second.prompt_vars["memory_dir"]
 
     hub.fail = True
     args.memory_repo = f"RLinf/RPent-memory@{first_revision}"
     replay = SimpleNamespace(prompt_vars={}, output_dir=tmp_path / "run")
-    loading.prepare_run_memory(args, spec, replay)
+    loading.prepare_run_memory(args, robot_spec, replay)
     assert replay.prompt_vars["memory_dir"] == first.prompt_vars["memory_dir"]
 
     args.memory_repo = "RLinf/RPent-memory@" + "c" * 40
     with pytest.raises(RuntimeError, match="no complete cache"):
-        loading.prepare_run_memory(
-            args, spec, SimpleNamespace(prompt_vars={}, output_dir=tmp_path / "run")
-        )
+        loading.prepare_run_memory(args, robot_spec, SimpleNamespace(prompt_vars={}, output_dir=tmp_path / "run"))
 
 
 def test_moving_branch_uses_last_verified_snapshot_offline(hub, tmp_path, monkeypatch):
@@ -590,49 +476,28 @@ def test_moving_branch_uses_last_verified_snapshot_offline(hub, tmp_path, monkey
     assert sync_version(**options) == second
 
 
-def test_explicit_commit_can_reuse_branch_download_offline_without_a_pin_pointer(
-    hub, tmp_path, monkeypatch
-):
+def test_explicit_commit_can_reuse_branch_download_offline_without_a_pin_pointer(hub, tmp_path, monkeypatch):
     root = sync_version(version=ASTRA, cache_dir=tmp_path / "cache")
     monkeypatch.setenv("HF_HUB_OFFLINE", "1")
     for revision in (hub.sha, hub.sha.upper()):
-        assert (
-            sync_version(version=ASTRA, revision=revision, cache_dir=tmp_path / "cache")
-            == root
-        )
+        assert sync_version(version=ASTRA, revision=revision, cache_dir=tmp_path / "cache") == root
     assert len(hub.info_calls) == 1
 
 
-def test_corrupt_pin_pointer_cannot_redirect_an_explicit_commit(
-    hub, tmp_path, monkeypatch
-):
+def test_corrupt_pin_pointer_cannot_redirect_an_explicit_commit(hub, tmp_path, monkeypatch):
     cache = tmp_path / "cache"
     first = sync_version(version=ASTRA, revision=hub.sha, cache_dir=cache)
     hub.sha = "b" * 40
     second = sync_version(version=ASTRA, revision=hub.sha, cache_dir=cache)
     key = hashlib.sha256(f"{'a' * 40}:{ASTRA}".encode()).hexdigest()
-    (first.parents[2] / f"{key}.json").write_text(
-        json.dumps(
-            {"commit": hub.sha, "version": ASTRA, "repo": memory_cli.DEFAULT_REPO}
-        )
-    )
+    (first.parents[2] / f"{key}.json").write_text(json.dumps({"commit": hub.sha, "version": ASTRA, "repo": memory_cli.DEFAULT_REPO}))
     monkeypatch.setenv("HF_HUB_OFFLINE", "1")
     assert sync_version(version=ASTRA, revision="a" * 40, cache_dir=cache) == first
     assert first != second
 
 
-@pytest.mark.parametrize(
-    "field,value",
-    [
-        ("repo", "other/repo"),
-        ("version", GPT5),
-        ("commit", "../outside"),
-        ("commit", None),
-    ],
-)
-def test_invalid_branch_pointer_is_rejected_offline(
-    hub, tmp_path, monkeypatch, field, value
-):
+@pytest.mark.parametrize("field,value", [("repo", "other/repo"), ("version", GPT5), ("commit", "../outside"), ("commit", None)])
+def test_invalid_branch_pointer_is_rejected_offline(hub, tmp_path, monkeypatch, field, value):
     cache = tmp_path / "cache"
     root = sync_version(version=ASTRA, cache_dir=cache)
     key = hashlib.sha256(f"main:{ASTRA}".encode()).hexdigest()
@@ -652,11 +517,7 @@ def test_hub_must_resolve_the_requested_immutable_commit(hub, tmp_path):
 
 
 def test_full_commit_is_normalized_for_hub(hub, tmp_path):
-    sync_version(
-        version=ASTRA,
-        revision=hub.sha.upper(),
-        cache_dir=tmp_path / "cache",
-    )
+    sync_version(version=ASTRA, revision=hub.sha.upper(), cache_dir=tmp_path / "cache")
     assert hub.info_calls[-1]["revision"] == hub.sha
 
 
@@ -673,27 +534,16 @@ def test_changed_export_is_not_published(hub, tmp_path, monkeypatch):
     monkeypatch.setattr(memory_cli.shutil, "copytree", changed_copy)
     output = tmp_path / "export"
     with pytest.raises(ValueError, match="changed during export"):
-        sync_version(
-            version=ASTRA,
-            cache_dir=tmp_path / "cache",
-            output_dir=output,
-        )
+        sync_version(version=ASTRA, cache_dir=tmp_path / "cache", output_dir=output)
     assert not output.exists()
 
 
-def test_pinned_url_and_version_keep_corpus_across_model_changes(
-    hub, tmp_path, monkeypatch
-):
+def test_pinned_url_and_version_keep_corpus_across_model_changes(hub, tmp_path, monkeypatch):
     monkeypatch.setattr(memory_cli, "get_memory_dir", lambda _: tmp_path / "cache")
-    args = Namespace(
-        planner="api",
-        model="openai:gpt-6-astra",
-        memory_version=ASTRA,
-        memory_repo=f"https://huggingface.co/datasets/custom/memory@{hub.sha}",
-    )
+    args = Namespace(planner="api", model="openai:gpt-6-astra", memory_version=ASTRA, memory_repo=f"https://huggingface.co/datasets/custom/memory@{hub.sha}")
     first = SimpleNamespace(prompt_vars={})
     memory_cli.prepare_memory(args, first)
-    monkeypatch.setenv("RPENT_MEMORY_HF_REPO", "other/memory")
+    monkeypatch.setenv("HARNESSVLA_MEMORY_HF_REPO", "other/memory")
     monkeypatch.setenv("HF_HUB_OFFLINE", "1")
     args.model = "openai:gpt-5.5"
     second = SimpleNamespace(prompt_vars={})
@@ -705,11 +555,7 @@ def test_pinned_url_and_version_keep_corpus_across_model_changes(
 
 def test_repo_url_revision_flows_into_libero_verifier(hub, tmp_path, monkeypatch):
     monkeypatch.setattr(memory_cli, "get_memory_dir", lambda _: tmp_path / "cache")
-    args = Namespace(
-        planner="api",
-        model="openai:gpt-6-astra",
-        memory_repo=f"https://huggingface.co/datasets/custom/memory@{hub.sha}",
-    )
+    args = Namespace(planner="api", model="openai:gpt-6-astra", memory_repo=f"https://huggingface.co/datasets/custom/memory@{hub.sha}")
     config = SimpleNamespace(output_dir=tmp_path / "run", prompt_vars={})
     memory_cli.prepare_memory(args, config)
     assert config.prompt_vars["memory_dir"].parent.name == hub.sha

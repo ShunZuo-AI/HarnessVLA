@@ -4,7 +4,7 @@ Read this file only when the user asks to post, update, or reply to a review on 
 
 ## 1. Build, lint, and post
 
-Return to the root of the RPent checkout where you loaded this skill. Write the GitHub create-review API payload as JSON (`json.dump` for clean escaping), lint it, then post it. `body` is the main comment from `review-pr/SKILL.md` step 8 (without `### Inline comments` or `## Check summary`):
+Return to the root of the HarnessVLA checkout where you loaded this skill. Write the GitHub create-review API payload as JSON (`json.dump` for clean escaping), lint it, then post it. `body` is the main comment from `review-pr/SKILL.md` step 8 (without `### Inline comments` or `## Check summary`):
 
 ```bash
 python3 .agents/skills/review-pr/lint_review.py template      # main-comment skeleton
@@ -19,8 +19,8 @@ python3 .agents/skills/review-pr/lint_review.py update --pr "$N" --review <id> r
   "event": "COMMENT",
   "body": "<the main comment>",
   "comments": [
-    {"path": "rpent/x.py", "line": 42, "side": "RIGHT", "body": "<inline comment>"},
-    {"path": "robots/libero/y.py", "start_line": 10, "start_side": "RIGHT", "line": 12, "side": "RIGHT", "body": "<inline comment>"}
+    {"path": "harnessvla/x.py", "line": 42, "side": "RIGHT", "body": "<inline comment>"},
+    {"path": "environments/simulation/libero/y.py", "start_line": 10, "start_side": "RIGHT", "line": 12, "side": "RIGHT", "body": "<inline comment>"}
   ]
 }
 ```
@@ -42,7 +42,7 @@ gh api "repos/RLinf/RPent/pulls/$N/comments/<id>/replies" -f body="..."
 
 ## 3. Writing inline comments
 
-Write for a reader who may not know both RPent internals and this module. Each inline comment is self-contained (not repeated in the main comment) and has four parts:
+Write for a reader who may not know both HarnessVLA internals and this module. Each inline comment is self-contained (not repeated in the main comment) and has four parts:
 
 1. **Header**: first line `**F<n> · <severity> · <category>: <plain title>**` matching its row in the Findings table.
 2. **Problem (1–3 sentences)**: start from what the code or doc is trying to do, state what happens instead and why it matters, then cite identifiers or `main:<path>:<line>` as needed.
@@ -58,7 +58,7 @@ Correctness:
 ````markdown
 **F1 · critical · correctness: failed action-model startup leaves env daemon running**
 
-When the action-model server fails `try_wait_server`, `init_runtime` returns without tearing down the environment daemon spawned right before it, leaving an orphaned simulator process holding GPU memory after CLI startup aborts. Passing `daemons` into `try_spawn_server` lets `stop_owned_daemons` clean up earlier owned servers (`main:rpent/robots/runtime.py:53`).
+When the action-model server fails `try_wait_server`, `init_runtime` returns without tearing down the environment daemon spawned right before it, leaving an orphaned simulator process holding GPU memory after CLI startup aborts. Passing `daemons` into `try_spawn_server` lets `stop_owned_daemons` clean up earlier owned servers (`main:harnessvla/robots/manage_robot_services.py:53`).
 
 Suggested fix: pass `daemons` into `try_spawn_server` and `try_wait_server` instead of recording the process only after readiness succeeds.
 
@@ -66,7 +66,7 @@ Suggested fix: pass `daemons` into `try_spawn_server` and `try_wait_server` inst
 env_daemon, env_rpc = try_spawn_server(daemons, dashboard_events, "env", spawn_env)
 ```
 
-Evidence: `rpent/robots/runtime.py:66` calls `stop_owned_daemons(daemons, ...)` only on daemons already registered in `daemons`.
+Evidence: `harnessvla/robots/manage_robot_services.py:66` calls `stop_owned_daemons(daemons, ...)` only on daemons already registered in `daemons`.
 ````
 
 Design:
@@ -74,16 +74,16 @@ Design:
 ````markdown
 **F2 · major · design: robot-name branch in CLI runner for local memory**
 
-The CLI runner now branches on `args.robot == "robocasa"` to skip global memory sync before starting services, forcing the next robot with local-only memory to add another branch here. Per-robot memory setup belongs on `RobotSpec.prepare_memory` (`main:rpent/robots/robot_spec.py:98`).
+The CLI runner now branches on `args.robot == "robocasa"` to skip global memory sync before starting services, forcing the next robot with local-only memory to add another branch here. Per-robot memory setup belongs on `RobotSpec.prepare_memory` (`main:harnessvla/robots/robot_spec.py:98`).
 
-Suggested fix: implement `prepare_memory` on the RoboCasa `RobotSpec` and remove the robot-name check from `rpent/cli/main.py`.
+Suggested fix: implement `prepare_memory` on the RoboCasa `RobotSpec` and remove the robot-name check from `harnessvla/cli/run_planner_session.py`.
 
 ```python
 def _prepare_robocasa_memory(args: argparse.Namespace, config: RunConfig) -> None:
     config.prompt_vars["memory_dir"] = str(args.memory_dir or get_memory_dir("robocasa"))
 ```
 
-Evidence: `rpent/robots/robot_spec.py:98` defines `prepare_memory` for robot-owned sync (`code/patterns.md` § Generalize; don't special-case).
+Evidence: `harnessvla/robots/robot_spec.py:98` defines `prepare_memory` for robot-owned sync (`code/patterns.md` § Generalize; don't special-case).
 ````
 
 Docs style:
@@ -91,7 +91,7 @@ Docs style:
 ````markdown
 **F3 · minor · docs-style: user guide tours internal session and toolkit modules**
 
-This paragraph explains task execution by listing `rpent/session/base.py` and `rpent/tools/toolkit.py`, which a first-time user never opens or edits to run a task (`docs/rules/base.md`, "Write about what the reader does, not about the code").
+This paragraph explains task execution by listing `harnessvla/session/record_environment_steps.py` and `harnessvla/tools/schedule_planner_tools.py`, which a first-time user never opens or edits to run a task (`docs/rules/base.md`, "Write about what the reader does, not about the code").
 
 Suggested fix: describe the CLI options and saved run artifacts under `--output-dir` instead of internal module paths.
 

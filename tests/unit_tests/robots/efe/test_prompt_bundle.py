@@ -1,27 +1,15 @@
 # Copyright 2026 The RPent Authors.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     https://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
-"""EFE prompt composition contracts."""
+"""验证任务提示词的组合和变量替换。
+
+EFE prompt composition contracts."""
 
 from __future__ import annotations
+from environments.simulation.efe.planner_prompts.build_planner_prompts import system_prompt
+from harnessvla.planner_prompts.format_prompt_sections import format_prompt
 
-from robots.efe.prompt_bundle import system_prompt
-from rpent.prompt.utils import format_prompt
-
-_VARIABLES = {
-    "memory_dir": "/memory",
-}
+_VARIABLES = {"memory_dir": "/memory"}
 
 
 def _render(**flags) -> str:
@@ -48,21 +36,16 @@ def test_skill_guidance_follows_the_run_variables():
 
 
 def test_capabilities_follow_the_run_variables_for_the_generic_entry():
-    variables = {
-        **_VARIABLES,
-        "skills": False,
-        "reset": True,
-        "end_episode": True,
-    }
+    variables = {**_VARIABLES, "skills": False, "reset": True, "end_episode": True}
 
-    text = format_prompt(system_prompt(variables), variables=variables)
+    rendered_prompt = format_prompt(system_prompt(variables), variables=variables)
 
-    assert "efe_submit" in text
-    assert "move_to_pose" not in text
-    assert "efe_reset" in text
-    assert "efe_end_episode" in text
-    assert "no reset" not in text
-    assert "ends at success" not in text
+    assert "efe_submit" in rendered_prompt
+    assert "move_to_pose" not in rendered_prompt
+    assert "efe_reset" in rendered_prompt
+    assert "efe_end_episode" in rendered_prompt
+    assert "no reset" not in rendered_prompt
+    assert "ends at success" not in rendered_prompt
 
 
 def test_episode_controls_follow_the_task_capabilities():

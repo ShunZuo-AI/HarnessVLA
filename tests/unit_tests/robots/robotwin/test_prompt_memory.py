@@ -1,29 +1,18 @@
 # Copyright 2026 The RPent Authors.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     https://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
-"""Tests for the curated RoboTwin prompt."""
+"""验证提示词中的任务经验。
+
+Tests for the curated RoboTwin prompt."""
 
 from __future__ import annotations
-
 import pytest
-
-from robots.robotwin.prompt_bundle import system_prompt, user_prompt
-from rpent.prompt.utils import format_prompt
+from environments.simulation.robotwin.planner_prompts.build_planner_prompts import system_prompt, user_prompt
+from harnessvla.planner_prompts.format_prompt_sections import format_prompt
 
 
 def test_prompts_render_with_memory_relative_paths():
-    variables = {
+    prompt_fields = {
         "task_name": "beat_block_hammer",
         "task_config": "demo_randomized",
         "seed": 100000,
@@ -31,18 +20,12 @@ def test_prompts_render_with_memory_relative_paths():
         "reference_tag": "robotwin_beat_block_hammer_demo_randomized_s0",
     }
 
-    system = format_prompt(system_prompt(), variables=variables)
-    user = format_prompt(user_prompt(), variables=variables)
+    system = format_prompt(system_prompt(), variables=prompt_fields)
+    user = format_prompt(user_prompt(), variables=prompt_fields)
 
-    assert "robots/robotwin/guides/GUIDE_RPENT.md" in system
-    assert (
-        "memory/robotwin/task-specific/robotwin_beat_block_hammer_demo_randomized_s0.json"
-        in system
-    )
-    assert (
-        "memory/robotwin/task-specific/robotwin_beat_block_hammer_demo_randomized_s0_recipe.jsonl"
-        in system
-    )
+    assert "environments/simulation/robotwin/guides/GUIDE_HARNESSVLA.md" in system
+    assert "memory/robotwin/task-specific/robotwin_beat_block_hammer_demo_randomized_s0.json" in system
+    assert "memory/robotwin/task-specific/robotwin_beat_block_hammer_demo_randomized_s0_recipe.jsonl" in system
     assert "memory/robotwin/MEMORY.md" in system
     assert "task: beat_block_hammer" in user
     assert "seed: 100000" in user
@@ -52,7 +35,7 @@ def test_prompts_render_with_memory_relative_paths():
 
 @pytest.mark.parametrize("mode", ["eval", "explore"])
 def test_uniwam_prompt_selects_wam_tool_and_memory_for_mode(mode):
-    variables = {
+    prompt_fields = {
         "policy_backend": "uniwam",
         "policy_kind": "wam",
         "mode": mode,
@@ -68,9 +51,9 @@ def test_uniwam_prompt_selects_wam_tool_and_memory_for_mode(mode):
         "explore_attempts_per_session": 5,
         "output_dir": "output",
     }
-    system = format_prompt(system_prompt(variables), variables=variables)
-    user = format_prompt(user_prompt(variables), variables=variables)
-    assert "GUIDE_RPENT.md" in system
+    system = format_prompt(system_prompt(prompt_fields), variables=prompt_fields)
+    user = format_prompt(user_prompt(prompt_fields), variables=prompt_fields)
+    assert "GUIDE_HARNESSVLA.md" in system
     assert "{{" not in system + user
     assert "wam_act" in system + user
     assert "lingbot_act" not in system + user

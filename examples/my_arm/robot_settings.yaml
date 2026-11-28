@@ -1,0 +1,2 @@
+joint_name: elbow_joint
+joint_state_topic: /joint_states

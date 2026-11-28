@@ -1,19 +1,19 @@
 # Docs check reference
 
-Background for the rules [check.py](check.py) applies and for the judgment items in [SKILL.md](SKILL.md#check). The writing rules live in [rules/](rules/).
+Background for the rules [check_docs_changes.py](check_docs_changes.py) applies and for the judgment items in [SKILL.md](SKILL.md#check). The writing rules live in [rules/](rules/).
 
 ## Source of truth for robots, planners, and extras
 
 Check the implementation rather than copying lists from another page:
 
-- **Robots**: subdirectories under `robots/` discovered by `enumerate_robots()` in `rpent/robots/base.py`.
-- **Planners**: modules under `rpent/planner/` (`api`, `claude_code`, `codex`, `gemini_cli`, `flash`).
+- **Robots**: subdirectories under `robots/` discovered by `enumerate_robots()` in `harnessvla/robots/discover_robot_environments.py`.
+- **Planners**: modules under `harnessvla/planner/` (`api`, `claude_code`, `codex`, `gemini_cli`, `flash`).
 - **Install extras and pins**: `[project.optional-dependencies]` and `[tool.uv] conflicts` in `pyproject.toml`.
-- **CLI flags and defaults**: `rpent/cli/main.py` and each robot's `add_cli_args`.
+- **CLI flags and defaults**: `harnessvla/cli/run_planner_session.py` and each robot's `add_cli_args`.
 
 ## The build gate
 
-Both languages are separate Read the Docs projects, configured by `docs/source-en/.readthedocs.yaml` and `docs/source-zh/.readthedocs.yaml`, and both set `fail_on_warning: true`. Any Sphinx warning fails the corresponding Read the Docs check. Because the two projects build independently, a green English build does not prove the Chinese build passes. `check.py` builds both through [build_docs.py](build_docs.py), which can also run alone (`--lang zh` to iterate on a Chinese-only failure, `--keep-output` to inspect rendered HTML).
+Both languages are separate Read the Docs projects, configured by `docs/source-en/.readthedocs.yaml` and `docs/source-zh/.readthedocs.yaml`, and both set `fail_on_warning: true`. Any Sphinx warning fails the corresponding Read the Docs check. Because the two projects build independently, a green English build does not prove the Chinese build passes. `check_docs_changes.py` builds both through [build_docs.py](build_docs.py), which can also run alone (`--lang zh` to iterate on a Chinese-only failure, `--keep-output` to inspect rendered HTML).
 
 ## Inline markup next to CJK punctuation
 
@@ -43,7 +43,7 @@ Fix both with an escaped space (`\ `) between the markup and the adjacent charac
 通常\ **并不是**\ 这样。
 ```
 
-[check_rst_markup.py](check_rst_markup.py) reports both classes, and `check.py` maps build breaks to `critical` and silent mis-renders to `major`.
+[check_rst_markup.py](check_rst_markup.py) reports both classes, and `check_docs_changes.py` maps build breaks to `critical` and silent mis-renders to `major`.
 
 ## Hard-wrapped Chinese prose
 

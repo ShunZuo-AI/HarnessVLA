@@ -1,30 +1,19 @@
 # Copyright 2026 The RPent Authors.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     https://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
-"""move_to_pose closes the loop on public proprioception alone."""
+"""验证技能的选择和调用。
+
+move_to_pose closes the loop on public proprioception alone."""
 
 from __future__ import annotations
-
 import numpy as np
 import pytest
-
-from robots.efe.skills import EfeSkills, joint_layout
+from environments.simulation.efe.planner_tools.execute_robot_skills import EfeSkills, joint_layout
 from tests.unit_tests.robots.efe.efe_support import FakeEfeClient, proprio
 
 
 class MovingClient(FakeEfeClient):
-    """Ideal robot: each submitted joint target moves the tool to the IK target."""
+    """模拟关节目标能准确到达逆运动学目标的机器人。"""
 
     def __init__(self) -> None:
         super().__init__()
@@ -38,10 +27,7 @@ class MovingClient(FakeEfeClient):
 
     def observe(self, cameras=None, *, depth=False, video="frames"):
         result = super().observe(cameras=[], depth=False, video=video)
-        result.meta["proprio"] = proprio(
-            position=tuple(self.position),
-            quaternion=self.orientation,
-        )
+        result.meta["proprio"] = proprio(position=tuple(self.position), quaternion=self.orientation)
         self.last_meta = result.meta
         return result
 
@@ -51,11 +37,7 @@ class MovingClient(FakeEfeClient):
             return self.ik_response
         self.pending = np.asarray(targets["tcp"][:3], dtype=np.float64)
         self.pending_orientation = tuple(targets["tcp"][3:])
-        return {
-            "ok": True,
-            "q": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-            "error": {"tcp": {"pos_m": 0.0, "rot_rad": 0.0}},
-        }
+        return {"ok": True, "q": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0], "error": {"tcp": {"pos_m": 0.0, "rot_rad": 0.0}}}
 
     def submit(self, action_type, actions, *, dt=None, **kwargs):
         result = super().submit(action_type, actions, dt=dt, **kwargs)
@@ -65,39 +47,33 @@ class MovingClient(FakeEfeClient):
         if self.pending_orientation is not None:
             self.orientation = self.pending_orientation
             self.pending_orientation = None
-        result.meta["proprio"] = proprio(
-            position=tuple(self.position), quaternion=self.orientation
-        )
+        result.meta["proprio"] = proprio(position=tuple(self.position), quaternion=self.orientation)
         self.last_meta = result.meta
         return result
 
 
 @pytest.fixture
 def skills():
-    client = MovingClient()
-    return EfeSkills(client=client, check_cancelled=lambda: None), client
+    moving_client = MovingClient()
+    return EfeSkills(client=moving_client, check_cancelled=lambda: None), moving_client
 
 
 def test_joint_layout_rejects_a_mismatched_task():
-    client = FakeEfeClient()
-    client.spec["action_types"]["joint_position"]["layout"] = ["gripper", "waist"]
+    fake_efe_client = FakeEfeClient()
+    fake_efe_client.spec["action_types"]["joint_position"]["layout"] = ["gripper", "waist"]
 
     with pytest.raises(ValueError, match="kinematics order"):
-        joint_layout(client.spec)
+        joint_layout(fake_efe_client.spec)
 
 
 def test_joint_layout_ignores_the_q_prefix_on_either_side():
-    client = FakeEfeClient()
-    joints = client.spec["kinematics"]["joint_names"]
-    layout = client.spec["action_types"]["joint_position"]["layout"]
-    client.spec["kinematics"]["joint_names"] = [
-        name.removeprefix("q_") for name in joints
-    ]
-    client.spec["action_types"]["joint_position"]["layout"] = [
-        f"q_{name}" for name in layout[:-1]
-    ] + ["gripper"]
+    fake_efe_client = FakeEfeClient()
+    joints = fake_efe_client.spec["kinematics"]["joint_names"]
+    layout = fake_efe_client.spec["action_types"]["joint_position"]["layout"]
+    fake_efe_client.spec["kinematics"]["joint_names"] = [name.removeprefix("q_") for name in joints]
+    fake_efe_client.spec["action_types"]["joint_position"]["layout"] = [f"q_{name}" for name in layout[:-1]] + ["gripper"]
 
-    joint_names, _ = joint_layout(client.spec)
+    joint_names, _ = joint_layout(fake_efe_client.spec)
 
     assert joint_names == [name.removeprefix("q_") for name in joints]
 
@@ -121,9 +97,7 @@ def test_move_to_pose_rotates_the_tool_at_a_fixed_position(skills):
     service, client = skills
     half = np.sqrt(0.5)
 
-    result = service.move_to_pose(
-        0.0, 0.0, 0.3, orientation_wxyz=[half, 0.0, 0.0, half]
-    )
+    result = service.move_to_pose(0.0, 0.0, 0.3, orientation_wxyz=[half, 0.0, 0.0, half])
 
     assert result.data["ok"] is True
     assert client.ik_calls == 1
@@ -169,32 +143,28 @@ def test_move_to_pose_keeps_an_explicit_gripper_command(skills):
 
 
 def test_unreachable_target_is_reported_without_submitting():
-    client = MovingClient()
-    client.spec["kinematics"]["ik_targets"] = ["tcp"]
-    client.ik_response = {
-        "ok": True,
-        "q": [0.0] * 6,
-        "error": {"tcp": {"pos_m": 0.5, "rot_rad": 0.0}},
-    }
-    service = EfeSkills(client=client, check_cancelled=lambda: None)
+    moving_client = MovingClient()
+    moving_client.spec["kinematics"]["ik_targets"] = ["tcp"]
+    moving_client.ik_response = {"ok": True, "q": [0.0] * 6, "error": {"tcp": {"pos_m": 0.5, "rot_rad": 0.0}}}
+    service = EfeSkills(client=moving_client, check_cancelled=lambda: None)
 
     result = service.move_to_pose(10.0, 0.0, 0.0)
 
     assert result.is_error
     assert "reachable workspace" in result.data["error"]
-    assert client.submit_calls == 0
+    assert moving_client.submit_calls == 0
 
 
 def test_failed_ik_is_reported_without_submitting():
-    client = MovingClient()
-    client.ik_response = {"ok": False, "error": "no solution"}
-    service = EfeSkills(client=client, check_cancelled=lambda: None)
+    moving_client = MovingClient()
+    moving_client.ik_response = {"ok": False, "error": "no solution"}
+    service = EfeSkills(client=moving_client, check_cancelled=lambda: None)
 
     result = service.move_to_pose(0.0, 0.1, 0.0)
 
     assert result.is_error
     assert "IK did not converge" in result.data["error"]
-    assert client.submit_calls == 0
+    assert moving_client.submit_calls == 0
 
 
 def test_move_stops_when_the_episode_ends(skills):
@@ -224,44 +194,44 @@ def test_move_reports_the_end_without_observing_a_finished_episode(skills):
 
 
 def test_chunk_duration_follows_a_control_rate_the_default_does_not_fit():
-    client = MovingClient()
-    client.spec["control_hz"] = 24.0
-    service = EfeSkills(client=client, check_cancelled=lambda: None)
+    moving_client = MovingClient()
+    moving_client.spec["control_hz"] = 24.0
+    service = EfeSkills(client=moving_client, check_cancelled=lambda: None)
 
     service.move_to_pose(0.0, 0.0, 0.32)
 
-    assert client.submitted
-    for _, _, dt in client.submitted:
+    assert moving_client.submitted
+    for _, _, dt in moving_client.submitted:
         assert dt is not None
         periods = dt * 24.0
         assert abs(periods - round(periods)) < 1e-6
-        assert dt <= client.spec["max_chunk_s"]
+        assert dt <= moving_client.spec["max_chunk_s"]
 
 
 def test_explicit_chunk_duration_must_fit_the_control_period():
-    client = MovingClient()
-    client.spec["control_hz"] = 24.0
+    moving_client = MovingClient()
+    moving_client.spec["control_hz"] = 24.0
 
     with pytest.raises(ValueError, match="whole multiple"):
-        EfeSkills(client=client, check_cancelled=lambda: None, chunk_s=0.2)
+        EfeSkills(client=moving_client, check_cancelled=lambda: None, chunk_s=0.2)
 
 
 def test_a_slow_robot_uses_one_control_step_per_chunk():
-    client = MovingClient()
-    client.spec["control_hz"] = 3.0
+    moving_client = MovingClient()
+    moving_client.spec["control_hz"] = 3.0
 
-    service = EfeSkills(client=client, check_cancelled=lambda: None)
+    service = EfeSkills(client=moving_client, check_cancelled=lambda: None)
 
     assert service.chunk_s == pytest.approx(1 / 3)
 
 
 def test_a_chunk_shorter_than_one_control_period_disables_the_skills():
-    client = MovingClient()
-    client.spec["control_hz"] = 3.0
-    client.spec["max_chunk_s"] = 0.1
+    moving_client = MovingClient()
+    moving_client.spec["control_hz"] = 3.0
+    moving_client.spec["max_chunk_s"] = 0.1
 
     with pytest.raises(ValueError, match="does not fit"):
-        EfeSkills(client=client, check_cancelled=lambda: None)
+        EfeSkills(client=moving_client, check_cancelled=lambda: None)
 
 
 def test_gripper_tolerance_follows_the_declared_travel(skills):
@@ -292,7 +262,7 @@ def test_a_blocked_gripper_is_reported_as_an_error():
 
 def test_a_submit_without_proprioception_reads_the_gripper_back():
     class SilentSubmitClient(MovingClient):
-        """The service can end a chunk without returning the state it reached."""
+        """服务可能结束动作块而不返回最终状态。"""
 
         def submit(self, action_type, actions, *, dt=None, **kwargs):
             result = super().submit(action_type, actions, dt=dt, **kwargs)
@@ -319,10 +289,7 @@ def test_an_unmeasured_gripper_command_is_not_reported_as_success():
             record = proprio()
             layout = [name for name in record["layout"] if name != "gripper_opening"]
             values = dict(zip(record["layout"], record["now"], strict=False))
-            result.meta["proprio"] = {
-                "layout": layout,
-                "now": [values[name] for name in layout],
-            }
+            result.meta["proprio"] = {"layout": layout, "now": [values[name] for name in layout]}
             return result
 
     service = EfeSkills(client=NeverMeasuresClient(), check_cancelled=lambda: None)
@@ -336,56 +303,52 @@ def test_an_unmeasured_gripper_command_is_not_reported_as_success():
 
 
 def test_a_task_with_no_declared_gripper_travel_keeps_the_skills():
-    """A missing gripper limit must not unregister the skills."""
-    client = MovingClient()
-    del client.spec["action_types"]["joint_position"]["limits"]["gripper"]
+    """缺少夹爪边界不应导致技能无法注册。"""
+    moving_client = MovingClient()
+    del moving_client.spec["action_types"]["joint_position"]["limits"]["gripper"]
 
-    service = EfeSkills(client=client, check_cancelled=lambda: None)
+    service = EfeSkills(client=moving_client, check_cancelled=lambda: None)
 
     assert service.gripper_tolerance_m > 0
     assert service.move_to_pose(0.0, 0.0, 0.3).data["ok"] is True
 
 
 def test_a_null_gripper_limit_keeps_the_skills():
-    client = MovingClient()
-    client.spec["action_types"]["joint_position"]["limits"]["gripper"] = [None, None]
+    moving_client = MovingClient()
+    moving_client.spec["action_types"]["joint_position"]["limits"]["gripper"] = [None, None]
 
-    service = EfeSkills(client=client, check_cancelled=lambda: None)
+    service = EfeSkills(client=moving_client, check_cancelled=lambda: None)
 
     assert service.gripper_tolerance_m > 0
 
 
 def test_the_tool_frame_must_be_an_ik_target():
-    """``ik`` only accepts declared targets, so an untargeted frame has no skill."""
-    client = MovingClient()
-    client.spec["kinematics"]["tcp_frames"] = ["unlisted"]
+    """没有声明目标工具坐标系时不提供相应技能。"""
+    moving_client = MovingClient()
+    moving_client.spec["kinematics"]["tcp_frames"] = ["unlisted"]
 
-    reason = EfeSkills.unavailable_reason(client.spec)
+    reason = EfeSkills.unavailable_reason(moving_client.spec)
 
     assert reason is not None
     assert "ik_targets" in reason
 
 
 def test_the_tool_pose_must_appear_in_proprioception():
-    client = MovingClient()
-    client.spec["proprio_layout"] = [
-        name for name in client.spec["proprio_layout"] if not name.startswith("tcp_")
-    ]
+    moving_client = MovingClient()
+    moving_client.spec["proprio_layout"] = [name for name in moving_client.spec["proprio_layout"] if not name.startswith("tcp_")]
 
-    reason = EfeSkills.unavailable_reason(client.spec)
+    reason = EfeSkills.unavailable_reason(moving_client.spec)
 
     assert reason is not None
     assert "proprioception columns" in reason
 
 
 def test_q_prefixed_joints_are_read_from_bare_proprioception():
-    """The kinematics may strip ``q_`` while proprioception keeps it, or reverse."""
-    client = MovingClient()
-    client.spec["kinematics"]["joint_names"] = [
-        name.removeprefix("q_") for name in client.spec["kinematics"]["joint_names"]
-    ]
+    """兼容运动学与本体状态的关节前缀差异。"""
+    moving_client = MovingClient()
+    moving_client.spec["kinematics"]["joint_names"] = [name.removeprefix("q_") for name in moving_client.spec["kinematics"]["joint_names"]]
 
-    service = EfeSkills(client=client, check_cancelled=lambda: None)
+    service = EfeSkills(client=moving_client, check_cancelled=lambda: None)
 
     result = service.move_to_pose(0.0, 0.035, 0.3)
 
@@ -394,7 +357,7 @@ def test_q_prefixed_joints_are_read_from_bare_proprioception():
 
 
 def test_an_episode_that_succeeds_mid_move_is_not_an_error():
-    """The chunk that crosses the goal ends the episode before the arm arrives."""
+    """动作跨过成功条件时可早于末端收敛结束回合。"""
 
     class GoalClient(MovingClient):
         def submit(self, action_type, actions, *, dt=None, **kwargs):
@@ -419,7 +382,7 @@ def test_an_episode_that_succeeds_mid_move_is_not_an_error():
 
 
 def test_in_place_gripper_move_uses_the_gripper_tolerance(skills):
-    """A small gripper delta at the target must not be submitted as a move."""
+    """已到目标位置时，小夹爪变化不能重复提交机械臂运动。"""
     service, client = skills
     # Half a tolerance away from the command the proprioception already reports.
     near = 0.037 - service.gripper_tolerance_m / 2

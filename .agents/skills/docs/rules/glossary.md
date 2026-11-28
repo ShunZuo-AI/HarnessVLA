@@ -29,4 +29,4 @@ One term per concept across English and Chinese documentation. Code identifiers,
 | endpoint, worker | endpoint, worker | keep familiar English technical terms |
 | GPU memory | 显存 | never "video memory" in English |
 | RoboCasa365 | RoboCasa365 | documented simulator name; keep CLI identifier `robocasa` |
-| RPent Introduction | RPent 简介 | introduction page title |
+| HarnessVLA Introduction | HarnessVLA 简介 | introduction page title |

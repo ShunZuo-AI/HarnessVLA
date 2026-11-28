@@ -1,20 +1,12 @@
 # Copyright 2026 The RPent Authors.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     https://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
-from tests.e2e_tests.common import publish_check
-from tests.e2e_tests.robocasa.scenario import RoboCasaScenario
+"""通过实际服务验证公开 CLI 到动作执行、记录和退出的完整链路。"""
+
+from tests.e2e_tests.environment_test_helpers import publish_check
+from tests.e2e_tests.robocasa.robocasa_test_scenario import RoboCasaScenario
 
 
 def test_policy_chain(robocasa_scenario: RoboCasaScenario) -> None:
-    publish_check("robocasa_policy_chain", robocasa_scenario.policy_chain)
+    policy_chain_result = robocasa_scenario.policy_chain
+    publish_check("robocasa_policy_chain", policy_chain_result)

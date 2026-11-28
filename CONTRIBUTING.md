@@ -1,17 +1,17 @@
-# Contributing to RPent
+# Contributing to HarnessVLA
 
 [简体中文](CONTRIBUTING_zh.md)
 
-Thank you for your interest in RPent!
+Thank you for your interest in HarnessVLA!
 
-RPent welcomes contributions from the community. Bug reports, fixes, tests,
+HarnessVLA welcomes contributions from the community. Bug reports, fixes, tests,
 documentation improvements, performance work, and new planner, robot, or tool
 integrations all help the project grow.
 
 For integration work, start with the existing guides for
-[custom planners](docs/source-en/rst_source/development/add_planner.rst),
-[new robots](docs/source-en/rst_source/development/add_robot.rst), and
-[new primitives](docs/source-en/rst_source/development/add_primitive.rst).
+[custom planners](harnessvla/planner/),
+[new robots](tutorials/en/connect_your_arm.md), and
+[new primitives](environments/real_world/dual_franka/planner_tools/).
 
 ## 1. Contribution workflow
 
@@ -21,8 +21,8 @@ For integration work, start with the existing guides for
 2. Clone your fork and add the main repository as `upstream`:
 
    ```bash
-   git clone https://github.com/<your-username>/RPent.git
-   cd RPent
+   git clone https://github.com/<your-username>/HarnessVLA.git
+   cd HarnessVLA
    git remote add upstream https://github.com/RLinf/RPent.git
    ```
 
@@ -59,7 +59,7 @@ pre-commit install
 
 The commands above are alternatives: install only the robot extra relevant to
 the change. See the
-[installation guide](docs/source-en/rst_source/get_started/quickstart.rst) for
+[installation guide](tutorials/run_libero.md) for
 environment-specific setup.
 
 ### Step 3. Develop
@@ -82,7 +82,7 @@ Follow these conventions while developing:
   size.
 - **Import optional dependencies only where they are used.** For example,
   import `robosuite` inside the RoboCasa code that needs it, not at module
-  import time. This keeps `import rpent`, robot discovery, and CLI help usable
+  import time. This keeps `import harnessvla`, robot discovery, and CLI help usable
   without every simulator installed. Put integration-only dependencies in an
   optional extra.
 - **Keep existing interfaces and behavior compatible.** When changing APIs,
@@ -111,15 +111,15 @@ pre-commit run --all-files
 pytest tests/unit_tests -v
 
 # Run a focused test while developing.
-pytest tests/unit_tests/rpent/cli/test_main_contracts.py -k xxx -x
+pytest tests/unit_tests/harnessvla/cli/test_main_contracts.py -k xxx -x
 ```
 
 If a check fails or modifies files, review the changes and run it again.
 
 Update documentation alongside user-visible changes:
 
-- follow the [documentation style guide](docs/STYLE_GUIDE.md);
-- keep `docs/source-en/` and `docs/source-zh/` aligned when both cover the
+- follow the [documentation style guide](.agents/skills/docs/rules/base.md);
+- keep `tutorials/en/` and `tutorials/` aligned when both cover the
   feature;
 - update docstrings and examples for public APIs;
 - update the README when installation, quick-start, or advertised features
@@ -200,8 +200,6 @@ quality requirements as any other contribution.
 
 If you need help or have a question:
 
-- report bugs through [Issues](https://github.com/RLinf/RPent/issues);
-- contact the maintainers through the WeChat group linked in the
-  [README](README.md).
+- report bugs through [Issues](https://github.com/RLinf/RPent/issues).
 
-Thank you for helping make RPent more reliable and useful.
+Thank you for helping make HarnessVLA more reliable and useful.

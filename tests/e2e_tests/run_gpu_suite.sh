@@ -48,12 +48,12 @@ for command in timeout setsid ps; do
   fi
 done
 
-install_timeout=${RPENT_INSTALL_TIMEOUT:-45m}
-test_timeout=${RPENT_TEST_TIMEOUT:-45m}
-pytest_timeout=${RPENT_GPU_PYTEST_TIMEOUT_SECONDS:-1200}
+install_timeout=${HARNESSVLA_INSTALL_TIMEOUT:-45m}
+test_timeout=${HARNESSVLA_TEST_TIMEOUT:-45m}
+pytest_timeout=${HARNESSVLA_GPU_PYTEST_TIMEOUT_SECONDS:-1200}
 
 if [[ ! "$pytest_timeout" =~ ^[1-9][0-9]*$ ]]; then
-  echo "RPENT_GPU_PYTEST_TIMEOUT_SECONDS must be a positive integer"
+  echo "HARNESSVLA_GPU_PYTEST_TIMEOUT_SECONDS must be a positive integer"
   exit 1
 fi
 
@@ -192,7 +192,7 @@ run_gpu_pytest() {
   local cleanup_status=0
 
   set +e
-  RPENT_E2E_OUTPUT_DIR="$suite_output" \
+  HARNESSVLA_E2E_OUTPUT_DIR="$suite_output" \
     timeout --foreground --kill-after=2m "$test_timeout" \
     bash -c '
       set -euo pipefail
@@ -231,7 +231,7 @@ run_in_clean_env() {
   timeout --foreground --kill-after=2m "$install_timeout" \
     uv venv "$venv_dir" --python "$python_version"
   # Torch and torchvision version compatibility must come from the selected
-  # public RPent extra and its transitive package metadata. The CUDA wheel
+  # public HarnessVLA extra and its transitive package metadata. The CUDA wheel
   # backend is the separate runner/install-policy input UV_TORCH_BACKEND.
   # Do not hide a dependency-contract failure with a workflow-only version pin.
   timeout --foreground --kill-after=2m "$install_timeout" uv pip install \
@@ -278,7 +278,7 @@ case "$target" in
       "$venv_dir/bin/liberopro-download-assets" --link "$LIBERO_PRO_ASSET_PATH"
     (
       cd "$repo_root"
-      export RPENT_LIBERO_VARIANT=pro
+      export HARNESSVLA_LIBERO_VARIANT=pro
       run_gpu_pytest \
         libero-pro \
         "$venv_dir/bin/python" \
@@ -291,7 +291,7 @@ case "$target" in
   robocasa)
     require_dir RLDX_MODEL_PATH
     require_dir ROBOCASA_ASSETS_PATH
-    export RPENT_RUN_ROBOCASA_INTEGRATION=1
+    export HARNESSVLA_RUN_ROBOCASA_INTEGRATION=1
     run_in_clean_env \
       robocasa 3.10 robocasa tests/e2e_tests/robocasa "$output_dir/robocasa"
     ;;

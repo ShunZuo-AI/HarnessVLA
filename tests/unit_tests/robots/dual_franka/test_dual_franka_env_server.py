@@ -1,28 +1,16 @@
 # Copyright 2026 The RPent Authors.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     https://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
-"""Offline test for the dual-Franka RPC facade/client round-trip over HTTP."""
+"""验证环境服务的启动与请求处理。
+
+Offline test for the dual-Franka RPC facade/client round-trip over HTTP."""
 
 from __future__ import annotations
-
 import threading
-
 import numpy as np
-
-from robots.dual_franka.env_client import DualFrankaEnvClient
-from robots.dual_franka.env_server import DualFrankaEnvFacade
-from rpent.utils.rpc.http_rpc import HttpRpcClient, HttpRpcServer
+from environments.real_world.dual_franka.robot_connection_and_control.robot_command_client import DualFrankaEnvClient
+from environments.real_world.dual_franka.robot_connection_and_control.robot_command_server import DualFrankaEnvFacade
+from harnessvla.utils.rpc.http_rpc import HttpRpcClient, HttpRpcServer
 
 
 class FakeBackend:
@@ -64,9 +52,9 @@ def test_dual_franka_client_and_facade_round_trip_numpy_over_http():
     thread.start()
     host, port = server.server_address
     try:
-        client = DualFrankaEnvClient(HttpRpcClient(f"http://{host}:{port}"))
-        result = client.move_delta("right", [0.01, 0.0, -0.02])
-        recovery = client.recover_joint_posture(reason="joint drift")
+        dual_franka_env_client = DualFrankaEnvClient(HttpRpcClient(f"http://{host}:{port}"))
+        result = dual_franka_env_client.move_arm_by_xyz_offset("right", [0.01, 0.0, -0.02])
+        recovery = dual_franka_env_client.recover_joint_posture(reason="joint drift")
     finally:
         server.shutdown()
         server.server_close()
@@ -74,8 +62,4 @@ def test_dual_franka_client_and_facade_round_trip_numpy_over_http():
 
     assert result["arm"] == "right"
     np.testing.assert_allclose(result["delta_xyz"], [0.01, 0.0, -0.02])
-    assert recovery == {
-        "ok": True,
-        "reason": "joint drift",
-        "return_to_start": True,
-    }
+    assert recovery == {"ok": True, "reason": "joint drift", "return_to_start": True}

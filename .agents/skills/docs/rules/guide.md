@@ -9,7 +9,7 @@ Follow this fixed sequence:
 1. Requirements (OS, Python, GPU, credentials).
 2. Installation (`uv venv`, editable install).
 3. Assets and checkpoints.
-4. Planner connection check (`rpent-check-llm`).
+4. Planner connection check (`harnessvla-check-llm`).
 5. One runnable LIBERO-PRO task.
 6. Expected artifacts and native success criterion.
 7. Common failures.
@@ -26,11 +26,11 @@ Keep complete flag tables in `guides/cli.rst` and per-robot install commands in 
 
 ## What a guide leaves out
 
-Keep user guides focused on running and configuring RPent; do not mix developer internals into user pages:
+Keep user guides focused on running and configuring HarnessVLA; do not mix developer internals into user pages:
 
 | Belongs in `development/` or `guides/cli.rst` | Keep in the user guide instead |
 |---|---|
-| `rpent/`, `robots/`, and `toolkits/` module tours, class hierarchies, and internal RPC/scheduler flow | Observable CLI behavior, config keys, tool names the planner calls, and saved run artifacts |
+| `harnessvla/`, `robots/`, and `toolkits/` module tours, class hierarchies, and internal RPC/scheduler flow | Observable CLI behavior, config keys, tool names the planner calls, and saved run artifacts |
 | How to implement a new `RobotSpec`, `Toolkit`, `Planner`, `BaseEnvFacade`, or `BaseVLAClient` | Link to `development/add_robot.rst`, `development/add_primitive.rst`, `development/add_action_model.rst`, or `development/add_planner.rst` |
 | Exhaustive CLI flag matrices and internal storage schemas | The 3–5 flags for the main path, plus a link to `guides/cli.rst` |
 | Per-robot install extras and hardware calibration steps | Link to the matching page under `simulators/` or `real_world_robots/` |
@@ -52,5 +52,5 @@ Describe the task, embed the video with controls and a direct HTTP 200 URL, link
 
 - [ ] Title and headings name tasks (or exact flags on `guides/cli.rst`), not internal classes or modules.
 - [ ] Prerequisites precede the first command, and one copyable main path runs end to end (no placeholder domains like `example.com`).
-- [ ] No internal `rpent/`, `robots/`, or `toolkits/` source paths, class inventories, or duplicated `development/` content.
+- [ ] No internal `harnessvla/`, `robots/`, or `toolkits/` source paths, class inventories, or duplicated `development/` content.
 - [ ] Every flag, default, and output artifact matches the current implementation.

@@ -1,22 +1,22 @@
 # Copyright 2026 The RPent Authors.
-# Licensed under the Apache License, Version 2.0.
+# SPDX-License-Identifier: Apache-2.0
+
+"""验证工具注册及执行接口。"""
 
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
-
 import numpy as np
 import pytest
-
-from robots.yam.primitives import YamPrimitives
-from rpent.tools import tool
+from environments.real_world.yam.planner_tools.arm_and_gripper_actions import YamPrimitives
+from harnessvla.tools import tool
 
 
 def test_operator_ready_and_verdict_are_required(toolkit_factory, receipt):
     toolkit = toolkit_factory()
-    result = toolkit.execute_tool("reset", {})
-    assert result.data["awaiting_operator"] and toolkit._session_attempt == 0
+    tool_result = toolkit.execute_tool("reset", {})
+    assert tool_result.data["awaiting_operator"] and toolkit._session_attempt == 0
     receipt("ready")
     toolkit.execute_tool("reset", {})
     assert toolkit._session_attempt == 1
@@ -40,28 +40,14 @@ def test_operator_ready_and_verdict_are_required(toolkit_factory, receipt):
 )
 @pytest.mark.parametrize("requested_status", ["success", "failure"])
 def test_finish_respects_operator_verdict_and_attempt_budget(
-    toolkit_factory,
-    ready_client,
-    receipt,
-    event,
-    mode,
-    budget,
-    attempt,
-    finished,
-    status,
-    requested_status,
+    toolkit_factory, ready_client, receipt, event, mode, budget, attempt, finished, status, requested_status
 ):
     toolkit = toolkit_factory(mode=mode)
     toolkit._attempts_per_session = budget
     toolkit._session_attempt = attempt
     receipt(event)
-    result = toolkit.execute_tool(
-        "finish", {"status": requested_status, "summary": "agent claim"}
-    )
-    assert (
-        result.data.get("_finish", False) is finished
-        and result.data["status"] == status
-    )
+    tool_result = toolkit.execute_tool("finish", {"status": requested_status, "summary": "agent claim"})
+    assert tool_result.data.get("_finish", False) is finished and tool_result.data["status"] == status
     assert toolkit.solved() is (event == "success")
     if event != "success":
         assert toolkit.write_recipe("unverified") == ""
@@ -74,11 +60,7 @@ def test_pi05_executes_five_steps_per_chunk(ready_client, env):
         calls.append(observation)
         return np.repeat(observation["states"][None, :], 30, axis=0)
 
-    primitives = YamPrimitives(
-        env=ready_client,
-        model=SimpleNamespace(predict=predict),
-        check_cancelled=lambda: None,
-    )
+    primitives = YamPrimitives(env=ready_client, model=SimpleNamespace(predict=predict), check_cancelled=lambda: None)
     with pytest.raises(ValueError, match="use_length=5"):
         primitives.pi05_act(use_length=30)
     assert not calls and not env._runtime.commands
@@ -97,14 +79,8 @@ def test_pi05_executes_five_steps_per_chunk(ready_client, env):
         (np.full((30, 14), np.inf), "finite"),
     ],
 )
-def test_pi05_rejects_invalid_prediction_before_motion(
-    ready_client, env, prediction, message
-):
-    primitives = YamPrimitives(
-        env=ready_client,
-        model=SimpleNamespace(predict=lambda observation: prediction),
-        check_cancelled=lambda: None,
-    )
+def test_pi05_rejects_invalid_prediction_before_motion(ready_client, env, prediction, message):
+    primitives = YamPrimitives(env=ready_client, model=SimpleNamespace(predict=lambda observation: prediction), check_cancelled=lambda: None)
     with pytest.raises(ValueError, match=message):
         primitives.pi05_act()
     assert not env._runtime.commands
@@ -113,20 +89,14 @@ def test_pi05_rejects_invalid_prediction_before_motion(
 def test_pi05_saturates_grippers_without_changing_model_output(ready_client, env):
     prediction = np.repeat(env._runtime.qpos[None, :], 30, axis=0)
     prediction[:, [6, 13]] = [-0.5, 1.5]
-    primitives = YamPrimitives(
-        env=ready_client,
-        model=SimpleNamespace(predict=lambda observation: prediction),
-        check_cancelled=lambda: None,
-    )
+    primitives = YamPrimitives(env=ready_client, model=SimpleNamespace(predict=lambda observation: prediction), check_cancelled=lambda: None)
     result = primitives.pi05_act()
     assert result["executed_steps"] == 5 and len(env._runtime.commands) == 5
     assert np.array_equal(np.asarray(env._runtime.commands)[:, [6, 13]], [[0, 1]] * 5)
     assert np.array_equal(prediction[:, [6, 13]], [[-0.5, 1.5]] * 30)
 
 
-def test_stop_rpc_error_waits_for_active_tool_before_propagating(
-    toolkit_factory, ready_client, monkeypatch
-):
+def test_stop_rpc_error_waits_for_active_tool_before_propagating(toolkit_factory, ready_client, monkeypatch):
     toolkit = toolkit_factory()
     entered = threading.Event()
     release = threading.Event()
@@ -180,9 +150,7 @@ def test_stale_receipt_not_reused_after_reset(ready_client, env, receipt):
 
 @pytest.mark.parametrize("pose_name", ["reset", "park_on_close"])
 @pytest.mark.parametrize("new_stop", [False, True])
-def test_configured_motion_checks_new_stop_before_next_command(
-    env, monkeypatch, pose_name, new_stop
-):
+def test_configured_motion_checks_new_stop_before_next_command(env, monkeypatch, pose_name, new_stop):
     env.observe()
     env._stop_requested.set()  # An existing latch permits operator reset/park.
     target = env._runtime.qpos.copy()
@@ -228,31 +196,19 @@ def test_shutdown_keeps_output_after_late_stop(env, monkeypatch, stop_stage):
     if stop_stage == "read_target":
         target = env._runtime.qpos
         env.config["park_on_close"].update(
-            left_qpos=target[:7].tolist(),
-            right_qpos=target[7:].tolist(),
-            duration_s=1.0,
-            max_joint_delta=0.01,
-            tolerance=0.01,
-            timeout_s=2.0,
+            left_qpos=target[:7].tolist(), right_qpos=target[7:].tolist(), duration_s=1.0, max_joint_delta=0.01, tolerance=0.01, timeout_s=2.0
         )
-        reader = env._read_active_target_locked
+        reader = env.read_active_target_locked
 
         def read_target():
             result = reader()
             env._stop_generation = getattr(env, "_stop_generation", 0) + 1
             return result
 
-        monkeypatch.setattr(env, "_read_active_target_locked", read_target)
-        monkeypatch.setattr(
-            env._runtime,
-            "move_to_qpos",
-            lambda target, **kwargs: env._runtime.hold(),
-            raising=False,
-        )
+        monkeypatch.setattr(env, "read_active_target_locked", read_target)
+        monkeypatch.setattr(env._runtime, "move_to_qpos", lambda target, **kwargs: env._runtime.hold(), raising=False)
     else:
-        monkeypatch.setattr(
-            env, "_move_to_configured_qpos", lambda name, **kwargs: env.request_stop()
-        )
+        monkeypatch.setattr(env, "_move_to_configured_qpos", lambda name, **kwargs: env.request_stop())
     with pytest.raises(RuntimeError, match="cancelled"):
         env.close()
     assert env.is_started() and "close" not in env._runtime.events
@@ -267,15 +223,9 @@ def test_shutdown_keeps_output_after_late_stop(env, monkeypatch, stop_stage):
         ({"error": "plan refused", "motion_refused": True}, False),
     ],
 )
-def test_recipe_keeps_issued_motion_unless_execution_was_refused(
-    toolkit_factory, ready_client, receipt, monkeypatch, result, included
-):
+def test_recipe_keeps_issued_motion_unless_execution_was_refused(toolkit_factory, ready_client, receipt, monkeypatch, result, included):
     toolkit = toolkit_factory()
-    monkeypatch.setattr(
-        toolkit._primitives,
-        "move_to",
-        lambda **kwargs: result,
-    )
+    monkeypatch.setattr(toolkit._primitives, "move_to", lambda **kwargs: result)
     toolkit.execute_tool("move_to", {"arm": "right", "xyz": [0, 0, 0]})
     receipt("success")
     toolkit.execute_tool("render", {})

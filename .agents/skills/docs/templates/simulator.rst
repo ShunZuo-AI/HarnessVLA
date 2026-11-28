@@ -13,7 +13,7 @@
 ..
 ..    <What the figure shows>. Source: `<Project> <<URL>>`_.
 
-Run <task domain> tasks with RPent in `<Simulator Name> <<project URL>>`_. <One sentence on simulator backend, supported variants, and default action model.>
+Run <task domain> tasks with HarnessVLA in `<Simulator Name> <<project URL>>`_. <One sentence on simulator backend, supported variants, and default action model.>
 
 Overview
 --------
@@ -97,7 +97,7 @@ Configure your planner credentials (see :doc:`../guides/configure_planner`), the
 
 .. code-block:: bash
 
-   rpent --robot <robot_id> --planner <planner> <key flags>
+   harnessvla --robot <robot_id> --planner <planner> <key flags>
 
 Key options you may adjust:
 

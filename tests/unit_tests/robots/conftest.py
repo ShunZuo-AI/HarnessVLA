@@ -1,31 +1,19 @@
 # Copyright 2026 The RPent Authors.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     https://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
+
+"""为本目录的测试提供 fake_single_arm_primitives、fake_rlinf_realworld_modules 等夹具。"""
 
 from __future__ import annotations
-
 import sys
 import types
 from dataclasses import make_dataclass
 from typing import Any
-
 import pytest
-
-from rpent.tools import Tool, ToolResult
+from harnessvla.tools import Tool, ToolResult
 
 
 class FakeSingleArmPrimitives:
-    """No-runtime primitive surface shared by LIBERO and RoboCasa tests."""
+    """提供 LIBERO 和 RoboCasa 共用的无运行时原语接口。"""
 
     instances: list[FakeSingleArmPrimitives] = []
 
@@ -63,7 +51,7 @@ class FakeSingleArmPrimitives:
 
     @classmethod
     def for_robot(cls, primitives_type):
-        """Keep the real declarations while replacing physical operations."""
+        """保留真实工具声明，仅替换物理执行。"""
 
         def operation(name):
             def handler(self, **kwargs):
@@ -75,17 +63,13 @@ class FakeSingleArmPrimitives:
             return handler
 
         declarations = {
-            name: definition.with_handler(operation(definition.name))
-            for name, definition in vars(primitives_type).items()
-            if isinstance(definition, Tool)
+            name: definition.with_handler(operation(definition.name)) for name, definition in vars(primitives_type).items() if isinstance(definition, Tool)
         }
-        return type(
-            "Fake" + primitives_type.__name__, (cls,), {**declarations, "instances": []}
-        )
+        return type("Fake" + primitives_type.__name__, (cls,), {**declarations, "instances": []})
 
 
 class FakeRealSenseCamera:
-    """Inert stand-in for RLinf's concrete RealSense camera class."""
+    """替代真实 RealSense 类，不访问硬件。"""
 
 
 @pytest.fixture
@@ -94,7 +78,7 @@ def fake_single_arm_primitives() -> type[FakeSingleArmPrimitives]:
     return FakeSingleArmPrimitives
 
 
-def _fake_module(name: str, **attrs: Any) -> types.ModuleType:
+def fake_module(name: str, **attrs: Any) -> types.ModuleType:
     module = types.ModuleType(name)
     for key, value in attrs.items():
         setattr(module, key, value)
@@ -103,12 +87,7 @@ def _fake_module(name: str, **attrs: Any) -> types.ModuleType:
 
 @pytest.fixture
 def fake_rlinf_realworld_modules(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Install minimal RLinf real-world modules for config-contract tests.
-
-    Importing RLinf's real-world package can start/clean ROS/Ray processes as an
-    import side effect on lab machines.  These tests only need RLinf dataclass
-    field names, so they use inert stand-ins instead of importing hardware code.
-    """
+    """提供配置测试所需的最小 RLinf 模块，避免硬件导入副作用。"""
 
     franka_robot_fields = [
         "enable_camera_player",
@@ -125,24 +104,8 @@ def fake_rlinf_realworld_modules(monkeypatch: pytest.MonkeyPatch) -> None:
         "ee_pose_limit_min",
         "ee_pose_limit_max",
     ]
-    franka_hardware_fields = [
-        "robot_ip",
-        "backend",
-        "realtime_config",
-        "camera_serials",
-        "camera_type",
-        "gripper_type",
-        "gripper_connection",
-        "node_rank",
-    ]
-    dual_robot_fields = [
-        "max_num_steps",
-        "task_description",
-        "joint_reset_qpos",
-        "target_ee_pose",
-        "ee_pose_limit_min",
-        "ee_pose_limit_max",
-    ]
+    franka_hardware_fields = ["robot_ip", "backend", "realtime_config", "camera_serials", "camera_type", "gripper_type", "gripper_connection", "node_rank"]
+    dual_robot_fields = ["max_num_steps", "task_description", "joint_reset_qpos", "target_ee_pose", "ee_pose_limit_min", "ee_pose_limit_max"]
     dual_hardware_fields = [
         "compliance",
         "left_robot_ip",
@@ -169,42 +132,26 @@ def fake_rlinf_realworld_modules(monkeypatch: pytest.MonkeyPatch) -> None:
     class FakeFrankaEnv:
         pass
 
-    modules = {
-        "rlinf": _fake_module("rlinf", __path__=[]),
-        "rlinf.envs": _fake_module("rlinf.envs", __path__=[]),
-        "rlinf.envs.real": _fake_module("rlinf.envs.real", __path__=[]),
-        "rlinf.envs.real.wrappers": _fake_module(
-            "rlinf.envs.real.wrappers",
-            build_stack=lambda env, _env_cfg: env,
+    fake_modules = {
+        "rlinf": fake_module("rlinf", __path__=[]),
+        "rlinf.envs": fake_module("rlinf.envs", __path__=[]),
+        "rlinf.envs.real": fake_module("rlinf.envs.real", __path__=[]),
+        "rlinf.envs.real.wrappers": fake_module("rlinf.envs.real.wrappers", build_stack=lambda env, _env_cfg: env),
+        "rlinf.envs.real.franka": fake_module("rlinf.envs.real.franka", __path__=[]),
+        "rlinf.envs.real.franka.base": fake_module(
+            "rlinf.envs.real.franka.base", FrankaEnv=FakeFrankaEnv, FrankaEnvConfig=dataclass_for("FrankaEnvConfig", franka_robot_fields)
         ),
-        "rlinf.envs.real.franka": _fake_module("rlinf.envs.real.franka", __path__=[]),
-        "rlinf.envs.real.franka.base": _fake_module(
-            "rlinf.envs.real.franka.base",
-            FrankaEnv=FakeFrankaEnv,
-            FrankaEnvConfig=dataclass_for("FrankaEnvConfig", franka_robot_fields),
+        "rlinf.envs.real.franka.dual_franka_tcp": fake_module(
+            "rlinf.envs.real.franka.dual_franka_tcp", DualFrankaTCPEnvConfig=dataclass_for("DualFrankaTCPEnvConfig", dual_robot_fields)
         ),
-        "rlinf.envs.real.franka.dual_franka_tcp": _fake_module(
-            "rlinf.envs.real.franka.dual_franka_tcp",
-            DualFrankaTCPEnvConfig=dataclass_for(
-                "DualFrankaTCPEnvConfig", dual_robot_fields
-            ),
-        ),
-        "rlinf.robotics": _fake_module("rlinf.robotics", __path__=[]),
-        "rlinf.robotics.parts": _fake_module("rlinf.robotics.parts", __path__=[]),
-        "rlinf.robotics.parts.cameras": _fake_module(
-            "rlinf.robotics.parts.cameras",
-            CameraInfo=object,
-            RealSenseCamera=FakeRealSenseCamera,
-        ),
-        "rlinf.robotics.robots": _fake_module("rlinf.robotics.robots", __path__=[]),
-        "rlinf.robotics.robots.franka": _fake_module(
-            "rlinf.robotics.robots.franka",
-            FrankaConfig=dataclass_for("FrankaConfig", franka_hardware_fields),
-        ),
-        "rlinf.robotics.robots.dual_franka": _fake_module(
-            "rlinf.robotics.robots.dual_franka",
-            DualFrankaConfig=dataclass_for("DualFrankaConfig", dual_hardware_fields),
+        "rlinf.robotics": fake_module("rlinf.robotics", __path__=[]),
+        "rlinf.robotics.parts": fake_module("rlinf.robotics.parts", __path__=[]),
+        "rlinf.robotics.parts.cameras": fake_module("rlinf.robotics.parts.cameras", CameraInfo=object, RealSenseCamera=FakeRealSenseCamera),
+        "rlinf.robotics.robots": fake_module("rlinf.robotics.robots", __path__=[]),
+        "rlinf.robotics.robots.franka": fake_module("rlinf.robotics.robots.franka", FrankaConfig=dataclass_for("FrankaConfig", franka_hardware_fields)),
+        "rlinf.robotics.robots.dual_franka": fake_module(
+            "rlinf.robotics.robots.dual_franka", DualFrankaConfig=dataclass_for("DualFrankaConfig", dual_hardware_fields)
         ),
     }
-    for name, module in modules.items():
+    for name, module in fake_modules.items():
         monkeypatch.setitem(sys.modules, name, module)

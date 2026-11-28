@@ -1,8 +1,8 @@
 # AGENTS.md
 
-This file tells coding agents how to build, test, and change RPent so that the result passes CI and review. `CLAUDE.md` is a symlink to it, and [`.gemini/settings.json`](.gemini/settings.json) loads it for Gemini CLI. It holds only rules that apply across the repository: the contribution process is in [CONTRIBUTING.md](CONTRIBUTING.md), writing and documentation rules are in the docs skill's [rules](.agents/skills/docs/rules/base.md) (indexed by [docs/STYLE_GUIDE.md](docs/STYLE_GUIDE.md)), and step-by-step workflows are skills under `.agents/skills/`. When this file disagrees with the code, the code is right; fix this file in the same change.
+This file tells coding agents how to build, test, and change HarnessVLA so that the result passes CI and review. `CLAUDE.md` is a symlink to it, and [`.gemini/settings.json`](.gemini/settings.json) loads it for Gemini CLI. It holds only rules that apply across the repository: the contribution process is in [CONTRIBUTING.md](CONTRIBUTING.md), writing and documentation rules are in the docs skill's [rules](.agents/skills/docs/rules/base.md), and step-by-step workflows are skills under `.agents/skills/`. When this file disagrees with the code, the code is right; fix this file in the same change.
 
-RPent is a recursive physical agent framework that coordinates high-level planners (`api`, `claude_code`, `codex`, `gemini_cli`, `flash`) with robot-owned toolkits, RPC-backed Env/VLA/perception services, shared prompts, and task memory. A run loads a robot's `RobotSpec` and `Toolkit` through `rpent/robots/base.py`, spawns or connects to its runtime services via `rpent/robots/runtime.py`, runs a planner session or Dashboard loop, and saves step artifacts and final evaluation status. User and developer documentation lives under `docs/source-en/rst_source/` and `docs/source-zh/rst_source/`.
+HarnessVLA is a recursive physical agent framework that coordinates high-level planners (`api`, `claude_code`, `codex`, `gemini_cli`, `flash`) with robot-owned toolkits, RPC-backed Env/VLA/perception services, shared prompts, and task memory. A run loads a robot's `RobotSpec` and `Toolkit` through `harnessvla/robots/discover_robot_environments.py`, spawns or connects to its runtime services via `harnessvla/robots/manage_robot_services.py`, runs a planner session or Dashboard loop, and saves step artifacts and final evaluation status. Project tutorials live in `tutorials/` and the runnable arm example lives in `examples/my_arm/`.
 
 ## Working with a human submitter
 
@@ -33,56 +33,52 @@ Unit tests run offline on CPU:
 
 ```bash
 pytest tests/unit_tests -v
-pytest tests/unit_tests/rpent/cli/test_main_contracts.py -k xxx -x
+pytest tests/unit_tests/harnessvla/cli/test_main_contracts.py -k xxx -x
 ```
 
-Supported GPU end-to-end suites run through `tests/e2e_tests/run_gpu_suite.sh` on a host with a dedicated NVIDIA GPU, EGL, and the target's assets/checkpoints (see [tests/README.md](tests/README.md)):
+Supported GPU end-to-end suites run through `tests/e2e_tests/run_gpu_suite.sh` on a host with a dedicated NVIDIA GPU, EGL, and the target's assets/checkpoints (see [test suites](tests/)):
 
 ```bash
 bash tests/e2e_tests/run_gpu_suite.sh <libero-pro|robocasa|robotwin> /path/to/new-output-dir /path/to/new-venv-root
 ```
 
-Docs must build in both languages with no warnings. The docs check builds both trees the way Read the Docs does and checks the changed pages:
-
-```bash
-python3 .agents/skills/docs/check.py
-```
+Check local links in the README and tutorials, and run the commands that work with the available devices.
 
 ## Repository map
 
-- `rpent/planner/`, `rpent/session/`, `rpent/prompt/` – planner adapters (`api`, `claude_code`, `codex`, `gemini_cli`, `flash`), execution sessions, observation/step capture, and shared prompt construction.
-- `rpent/tools/` and `rpent/memory/` – `Toolkit` container, scheduling/cancellation, common/HIL tools, and task memory sync and retrieval.
-- `rpent/robots/` – robot discovery (`base.py`), `RobotSpec`/`RunConfig`/`PromptBundle`, shared daemon lifecycle (`runtime.py`), and shared Env/VLA/SAM3 RPC components (`components/`).
-- `robots/<robot>/` – concrete robot integrations (`libero`, `robocasa`, `robotwin`, `robodojo`, `robolab`, `efe`, `franka`, `dual_franka`, `yam`), each exposing `get_robot_spec` and `get_toolkit`.
+- `harnessvla/planner/`, `harnessvla/session/`, `harnessvla/planner_prompts/` – planner adapters (`api`, `claude_code`, `codex`, `gemini_cli`, `flash`), execution sessions, observation/step capture, and shared prompt construction.
+- `harnessvla/tools/` and `harnessvla/memory/` – `Toolkit` container, scheduling/cancellation, common/HIL tools, and task memory sync and retrieval.
+- `harnessvla/robots/` – robot discovery (`base.py`), `RobotSpec`/`RunConfig`/`PromptBundle`, shared daemon lifecycle (`runtime.py`), and shared Env/VLA/SAM3 RPC components (`components/`).
+- `environments/<category>/<robot>/` – concrete robot integrations (`libero`, `robocasa`, `robotwin`, `robodojo`, `robolab`, `efe`, `franka`, `dual_franka`, `yam`), each exposing `get_robot_spec` and `get_toolkit`.
 - `toolkits/` – opt-in RGB-D perception tools (`back_project`, `segment`, experimental `geometry`) over observations that each robot adapts.
-- `rpent/cli/`, `rpent/dashboard/`, `rpent/evaluation/`, `rpent/flywheel/`, `rpent/utils/` – CLI entry points, interactive Dashboard, run finalization, trajectory data flywheel, and RPC/daemon/logging helpers.
-- `calibration_tools/`, `requirements/`, `tests/` (`unit_tests/`, `e2e_tests/`), and `docs/` (`source-en/`, `source-zh/`, `STYLE_GUIDE.md`).
+- `harnessvla/cli/`, `harnessvla/dashboard/`, `harnessvla/evaluation/`, `harnessvla/flywheel/`, `harnessvla/utils/` – CLI entry points, interactive Dashboard, run finalization, trajectory data flywheel, and RPC/daemon/logging helpers.
+- `calibration_tools/`, `requirements/`, `tests/` (`unit_tests/`, `e2e_tests/`), and `tutorials/`.
 
 ## Rules CI and reviewers enforce
 
-- **Optional dependencies and lazy imports.** Simulators, VLA models, and hardware SDKs are not installed in every environment. Import them inside the function or branch that uses them so `import rpent`, `enumerate_robots()`, and `rpent --help` work with no robot extra installed. Put integration-only dependencies in `pyproject.toml` extras and declare mutually incompatible extras in `[tool.uv] conflicts`.
-- **Package layout and headers.** Every directory containing Python files under `rpent/`, `robots/`, and `toolkits/` has an `__init__.py`, and every Python file starts with the Apache-2.0 header `# Copyright <year> The RPent Authors.` (Ruff `CPY001`).
+- **Optional dependencies and lazy imports.** Simulators, VLA models, and hardware SDKs are not installed in every environment. Import them inside the function or branch that uses them so `import harnessvla`, `enumerate_robots()`, and `harnessvla --help` work with no robot extra installed. Put integration-only dependencies in `pyproject.toml` extras and declare mutually incompatible extras in `[tool.uv] conflicts`.
+- **Package layout and headers.** Every directory containing Python files under `harnessvla/`, `environments/`, and `toolkits/` has an `__init__.py`, and every Python file starts with the Apache-2.0 header `# Copyright <year> The RPent Authors.` (Ruff `CPY001`).
 - **Ruff and style.** Pre-commit runs Ruff (`--preview`) and Ruff format. Public Python APIs need type hints and Google-style docstrings.
 - **Comments and docstrings.** Keep them short, direct, and written for someone reading the current code. State the contract, invariants, ownership, and non-obvious reasons; do not narrate the implementation, repeat the signature, hedge, or record review/fix history.
-- **Logging and errors.** Use `rpent.utils.logging.get_logger()`, never `print`, in runtime code. Error and assertion messages say what was expected and what was found, preserving original exceptions (`raise ... from exc`).
-- **Runtime ownership and success semantics.** Use `try_spawn_server`, `try_wait_server`, and `stop_owned_daemons` in `rpent/robots/runtime.py`; tear down earlier owned daemons on startup failure and never stop borrowed external endpoints. Keep planner `finish` calls distinct from the environment's native success signal (`terminated`).
+- **Logging and errors.** Use `harnessvla.utils.run_logging.get_logger()`, never `print`, in runtime code. Error and assertion messages say what was expected and what was found, preserving original exceptions (`raise ... from exc`).
+- **Runtime ownership and success semantics.** Use `try_spawn_server`, `try_wait_server`, and `stop_owned_daemons` in `harnessvla/robots/manage_robot_services.py`; tear down earlier owned daemons on startup failure and never stop borrowed external endpoints. Keep planner `finish` calls distinct from the environment's native success signal (`terminated`).
 - **Prompts and tool descriptions.** Keep them focused on the model's task, keep large observations out of tool-result text, and verify tool exposure across supported planners.
 
-## Extending RPent
+## Extending HarnessVLA
 
 Plug into an existing contract instead of adding robot- or planner-name branches to shared code.
 
-| Component | Extension point | Guide |
-|---|---|---|
-| Robot / simulator | `robots/<robot>/` exposing `get_robot_spec()` (`RobotSpec`) and `get_toolkit()` (`Toolkit`) | `docs/source-en/rst_source/development/add_robot.rst` |
-| Planner | `rpent/planner/` subclassing `Planner` | `docs/source-en/rst_source/development/add_planner.rst` |
-| Action model (VLA/WAM) | `BaseVLAClient`/`BaseVLAFacade` in `rpent/robots/components/` | `docs/source-en/rst_source/development/add_action_model.rst` |
-| Primitive / tool | `Toolkit.add_tool` in `rpent/tools/toolkit.py` | `docs/source-en/rst_source/development/add_primitive.rst` |
-| RGB-D perception tool | `toolkits/` adapters over robot observations | `docs/source-en/rst_source/toolkits/rgbd.rst` |
+| Component | Extension point |
+|---|---|
+| Robot / simulator | `environments/<category>/<robot>/` exposing `get_robot_spec()` (`RobotSpec`) and `get_toolkit()` (`Toolkit`) |
+| Planner | `harnessvla/planner/` subclassing `Planner` |
+| Action model (VLA/WAM) | `BaseVLAClient`/`BaseVLAFacade` in `harnessvla/robots/components/` |
+| Primitive / tool | `Toolkit.add_tool` in `harnessvla/tools/schedule_planner_tools.py` |
+| RGB-D perception tool | `toolkits/` adapters over robot observations |
 
 ## Tests
 
-- Mirror production layout under `tests/unit_tests/rpent/`, `tests/unit_tests/robots/<robot>/`, `tests/unit_tests/toolkits/`, and `tests/unit_tests/skills/` (see [tests/README.md](tests/README.md)).
+- Mirror production layout under `tests/unit_tests/harnessvla/`, `tests/unit_tests/robots/<robot>/`, `tests/unit_tests/toolkits/`, and `tests/unit_tests/skills/` (see [test suites](tests/)).
 - Test observable contracts and concrete regressions offline on CPU; use real local loopback transports or fakes at external edges (LLM APIs, simulators, hardware SDKs).
 - Never weaken product code (for example replacing direct member access with `getattr`/`hasattr` or adding guard branches) so an incomplete mock or stub test passes; construct the real object or satisfy its contract in the test.
 - Never weaken or delete a failing test to make CI pass. Delete a test when you cannot name the change that would make it fail.
@@ -90,8 +86,8 @@ Plug into an existing contract instead of adding robot- or planner-name branches
 ## Design and review principles
 
 - Preserve behavior before simplifying. Trace the full call path across planners, CLI, Dashboard, and robots; a difference is intentional only when named, documented, and tested.
-- Prefer small, explicit abstractions with one responsibility and one owner. Keep robot-specific policy inside `robots/<robot>/` and reuse RPent and RLinf components with thin adapters.
-- Validate external inputs once at the owning boundary (`RobotSpec.validate_args`, CLI parsing, RPC edges). Inside RPent, trust established contracts and keep control flow direct.
+- Prefer small, explicit abstractions with one responsibility and one owner. Keep robot-specific policy inside `environments/<category>/<robot>/` and reuse HarnessVLA and RLinf components with thin adapters.
+- Validate external inputs once at the owning boundary (`RobotSpec.validate_args`, CLI parsing, RPC edges). Inside HarnessVLA, trust established contracts and keep control flow direct.
 - Review the whole contract, not only the newest diff: callers, subclasses, schemas, prompts, tests, and paired EN/ZH docs.
 
 ## Commits, PRs, and writing
@@ -102,24 +98,24 @@ Plug into an existing contract instead of adding robot- or planner-name branches
 
 ## Skills
 
-Skills live in `.agents/skills/<name>/SKILL.md` ([.agents/skills/README.md](.agents/skills/README.md)). An area skill owns part of the repository: read it before editing a file it owns, even when that edit is part of a larger change.
+Skills live in `.agents/skills/<name>/SKILL.md`. An area skill owns part of the repository: read it before editing a file it owns, even when that edit is part of a larger change.
 
 | Files | Skill |
 |---|---|
-| Code, tests, tools, and CI: `rpent/`, `robots/`, `toolkits/`, `calibration_tools/`, `tests/`, `.github/`, `pyproject.toml`, any `.py` file | `code` |
-| Docs: `docs/`, `README.md`, `README.zh-CN.md`, `CONTRIBUTING.md`, `CONTRIBUTING_zh.md` | `docs` |
-| Robots, packaging extras, and GPU e2e: `robots/`, `rpent/robots/`, `pyproject.toml`, `requirements/`, `tests/e2e_tests/`, `.github/workflows/embodied-gpu-e2e*.yml` | `robots` |
+| Code, tests, tools, and CI: `harnessvla/`, `environments/`, `toolkits/`, `calibration_tools/`, `tests/`, `.github/`, `pyproject.toml`, any `.py` file | `code` |
+| Docs: `tutorials/`, `README.md`, `CONTRIBUTING.md`, `CONTRIBUTING_zh.md` | `docs` |
+| Robots, packaging extras, and GPU e2e: `environments/`, `harnessvla/robots/`, `pyproject.toml`, `requirements/`, `tests/e2e_tests/`, `.github/workflows/embodied-gpu-e2e*.yml` | `robots` |
 
 | Task | Skill |
 |---|---|
 | Open a PR, or fix a PR title or description | `create-pr` |
 | Review a PR (or local diff), or post review comments on it | `review-pr` |
 
-Before reporting a change as done, run `python3 .agents/skills/route.py check`. It finds the areas the change touches and runs each one's check; fix every critical or major finding, or tell the user why it stays.
+Before reporting a change as done, run `python3 .agents/skills/route_project_checks.py check`. It finds the areas the change touches and runs each one's check; fix every critical or major finding, or tell the user why it stays.
 
 ## Maintaining agent instructions
 
 - This file is loaded on every agent request. Keep it under 200 lines, and add a rule only when it applies across the repository and an agent would get it wrong without being told.
 - Put area-specific guidance in a skill under `.agents/skills/`. Edit canonical files under `.agents/skills/` so Codex, Cursor, Claude Code (`.claude/skills`), and Gemini CLI (`.gemini/settings.json`) share the same instructions.
 - Refer to code by symbol or search pattern instead of copying lists that drift. Check every path, command, and API you add against the code.
-- An area skill declares `paths:` and ships `check.py` ([.agents/skills/README.md](.agents/skills/README.md)).
+- An area skill declares `paths:` and ships `check_<area>_changes.py`.

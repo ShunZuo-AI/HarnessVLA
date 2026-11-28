@@ -8,7 +8,7 @@ Keep the same nine sidebar groups, order, and relative page paths in both `docs/
 
 | Sidebar group (EN / ZH) | Directory under `rst_source/` | Owns |
 |---|---|---|
-| Get Started / 开始使用 | `get_started/` | RPent introduction (`overview.rst`) and Quick Start (`quickstart.rst`) |
+| Get Started / 开始使用 | `get_started/` | HarnessVLA introduction (`overview.rst`) and Quick Start (`quickstart.rst`) |
 | Leaderboard / 排行榜 | `leaderboard/` | Published benchmark performance and time/token pages |
 | Real-World Demos / 真实世界演示 | `real_world_demos/` | Direct robot demo pages linking to their deployment guides |
 | Guides / 使用指南 | `guides/` | Memory, planners, CLI reference, Dashboard, Flash Mode, flywheel, remote/parallel deployment |
@@ -23,7 +23,7 @@ Keep the same nine sidebar groups, order, and relative page paths in both `docs/
 - **Home page (`docs/source-{en,zh}/index.rst`)**: centered logo and heading, short intro, task-oriented cards, and all nine `:hidden:` toctrees driving the sidebar with non-clickable group captions.
 - **Directory routing pages (`simulators/index.rst`, `real_world_robots/index.rst`, `leaderboard/index.rst`)**: `:orphan:` routing pages with one brief intro + `sphinx-design` cards or a `.. list-table::` with concise descriptions, linking to pages already owned by the home-page toctrees without adding another toctree. Never use bare bullet link lists as the visible directory.
 - Keep ordinary page text left-aligned, keep equivalent navigation labels consistent in both languages, and check short pages so removing a local TOC does not leave an empty column before the article.
-- Keep `toctrees` identical between `docs/source-en/` and `docs/source-zh/` (`docs/check.py` verifies `docs/parity` on toctree targets).
+- Keep `toctrees` identical between `docs/source-en/` and `docs/source-zh/` (`docs/check_docs_changes.py` verifies `docs/parity` on toctree targets).
 
 ## Moving, renaming, and restructuring pages
 

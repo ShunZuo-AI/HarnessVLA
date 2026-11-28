@@ -12,7 +12,7 @@
 ..
 ..    <图示说明>。图片来源：`<项目名> <<URL>>`_。
 
-使用 RPent 在 `<仿真环境名称> <<项目地址>>`_ 中运行<任务类型>任务。<一句话说明仿真后端、支持版本与默认动作模型。>
+使用 HarnessVLA 在 `<仿真环境名称> <<项目地址>>`_ 中运行<任务类型>任务。<一句话说明仿真后端、支持版本与默认动作模型。>
 
 概览
 ----
@@ -96,7 +96,7 @@
 
 .. code-block:: bash
 
-   rpent --robot <robot_id> --planner <planner> <关键参数>
+   harnessvla --robot <robot_id> --planner <planner> <关键参数>
 
 常用可调参数：
 

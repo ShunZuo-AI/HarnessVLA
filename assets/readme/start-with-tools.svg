@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 128" role="img" aria-labelledby="title">
+  <title id="title">使用已有工具：从查看夹爪参数到采集第一帧观测</title>
+  <rect x="1" y="1" width="418" height="126" rx="12" fill="#f5efe4" stroke="#d9cfc0"/>
+  <g fill="none" stroke="#433829" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="18" y="31" width="60" height="58" rx="5"/>
+    <path d="M19 46h58m-47 14 7 6-7 6m15 0h13"/>
+    <path stroke="#be492b" d="M27 39h2m5 0h2"/>
+  </g>
+  <g fill="#221f1b" font-family="system-ui,'Noto Sans CJK SC',sans-serif">
+    <text x="99" y="55" font-size="27" font-weight="700">使用已有工具</text>
+    <text x="99" y="85" font-size="17">查夹爪参数，采集第一帧观测</text>
+  </g>
+  <path d="M372 48h19m-7-7 7 7-7 7" fill="none" stroke="#a64122" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

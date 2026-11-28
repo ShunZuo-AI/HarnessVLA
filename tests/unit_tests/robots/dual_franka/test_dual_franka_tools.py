@@ -1,21 +1,11 @@
 # Copyright 2026 The RPent Authors.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     https://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
-"""Offline dual-Franka primitive and state-capture tests."""
+"""验证机器人向规划器开放的工具。
+
+Offline dual-Franka primitive and state-capture tests."""
 
 from __future__ import annotations
-
 import argparse
 import json
 import sys
@@ -23,31 +13,21 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
-
 import numpy as np
 import pytest
-
-from robots.dual_franka import dual_franka_manual_call as manual
-from robots.dual_franka import get_robot_spec, perception
-from robots.dual_franka.perception import (
-    back_project,
-    load_calibration_bundle,
-    segment,
-)
-from robots.dual_franka.toolkit import DualFrankaToolkit
-from robots.dual_franka.tools import (
-    DualFrankaPrimitives,
-    coerce_arm,
-    dump_state,
-    view_env_state,
-)
-from robots.franka.runtime_config import set_robot_config_path
-from robots.franka.tools import view_camera_meta
-from rpent.dashboard.events import NullDashboardEventSink, StepRecordEvent
-from rpent.dashboard.state import DashboardState
-from rpent.memory import MemoryManager
-from rpent.planner.utils.http_mcp_server import mcp_result
-from rpent.session import EnvState
+from environments.real_world.dual_franka import get_robot_spec
+from environments.real_world.dual_franka import run_robot_tools_manually as manual
+from environments.real_world.dual_franka.planner_tools.arm_actions_and_observations import DualFrankaPrimitives, coerce_arm, dump_state, view_env_state
+from environments.real_world.dual_franka.planner_tools.planner_tool_registration import DualFrankaToolkit
+from environments.real_world.dual_franka.robot_observations import camera_pixels_to_robot_coordinates as perception
+from environments.real_world.dual_franka.robot_observations.camera_pixels_to_robot_coordinates import back_project, load_calibration_bundle, segment
+from environments.real_world.franka.planner_tools.arm_actions_and_observations import view_camera_meta
+from environments.real_world.franka.robot_connection_and_control.load_robot_settings import set_robot_config_path
+from harnessvla.dashboard.dashboard_events import NullDashboardEventSink, StepRecordEvent
+from harnessvla.dashboard.dashboard_runtime_state import DashboardState
+from harnessvla.memory import MemoryManager
+from harnessvla.planner.utils.http_mcp_server import mcp_result
+from harnessvla.session import EnvState
 
 
 class FakeEnv:
@@ -62,24 +42,20 @@ class FakeEnv:
         self.resets += 1
         return {"ok": True}
 
-    def move_delta(self, arm, value):
+    def move_arm_by_xyz_offset(self, arm, value):
         self.moves.append((arm, np.asarray(value)))
         return {"ok": True, "arm": arm}
 
-    def rotate_delta(self, arm, value):
+    def rotate_arm_by_rpy_offset(self, arm, value):
         self.rotations.append((arm, np.asarray(value)))
         return {"ok": True, "arm": arm}
 
-    def set_gripper(self, arm, *, open: bool):
+    def set_gripper_open(self, arm, *, open: bool):
         self.grippers.append((arm, open))
         return {"ok": True, "arm": arm, "open": open}
 
     def recover_joint_posture(self, *, reason="", return_to_start=True):
-        return {
-            "ok": True,
-            "reason": reason,
-            "return_to_start": return_to_start,
-        }
+        return {"ok": True, "reason": reason, "return_to_start": return_to_start}
 
     def get_observation(self):
         return {
@@ -89,39 +65,22 @@ class FakeEnv:
             "extra_view_depths": np.ones((2, 8, 8), dtype=np.float32) * 2,
             "d455_images": np.ones((8, 8, 3), dtype=np.uint8) * 3,
             "d455_depths": np.ones((8, 8), dtype=np.float32) * 4,
-            "raw_camera_frames": {
-                "base_0_rgb": np.full((10, 12, 3), 7, dtype=np.uint8),
-            },
-            "raw_camera_depths": {
-                "base_0_rgb": np.full((10, 12), 9, dtype=np.float32),
-            },
+            "raw_camera_frames": {"base_0_rgb": np.full((10, 12, 3), 7, dtype=np.uint8)},
+            "raw_camera_depths": {"base_0_rgb": np.full((10, 12), 9, dtype=np.float32)},
             "states": np.zeros(20, dtype=np.float32),
         }
 
     def get_robot_state(self):
         return {
-            "left_arm": {
-                "tcp_pose": [0.5, -0.2, 0.5, 0.0, 0.0, 0.0, 1.0],
-                "gripper_open": True,
-            },
-            "right_arm": {
-                "tcp_pose": [0.5, 0.2, 0.5, 0.0, 0.0, 0.0, 1.0],
-                "gripper_open": True,
-            },
+            "left_arm": {"tcp_pose": [0.5, -0.2, 0.5, 0.0, 0.0, 0.0, 1.0], "gripper_open": True},
+            "right_arm": {"tcp_pose": [0.5, 0.2, 0.5, 0.0, 0.0, 0.0, 1.0], "gripper_open": True},
         }
 
     def get_camera_meta(self):
         return {
             "cameras": {"left_wrist_0_rgb": {"serial": "left", "type": "zed"}},
-            "observation_camera_map": {
-                "main": "left_wrist_0_rgb",
-                "extra_0": "base_0_rgb",
-                "extra_1": "right_wrist_0_rgb",
-            },
-            "agent_observation": {
-                "inline_cameras": ["d455"],
-                "auxiliary_cameras": ["left_wrist", "base", "right_wrist"],
-            },
+            "observation_camera_map": {"main": "left_wrist_0_rgb", "extra_0": "base_0_rgb", "extra_1": "right_wrist_0_rgb"},
+            "agent_observation": {"inline_cameras": ["d455"], "auxiliary_cameras": ["left_wrist", "base", "right_wrist"]},
             "projection_views": {
                 "base": {"raw_key": "base_0_rgb", "calibration_key": "base_camera"},
                 "d455": {"raw_key": "d455_rgb", "calibration_key": "d455_camera"},
@@ -134,12 +93,10 @@ class FakeEnv:
 
 
 @pytest.mark.parametrize("outcome", ["success", "reset_failure", "capture_failure"])
-def test_manual_startup_reset_before_action(
-    monkeypatch, tmp_path, dual_franka_robot_config, outcome
-):
+def test_manual_startup_reset_before_action(monkeypatch, tmp_path, dual_franka_robot_config, outcome):
     env = FakeEnv()
     for component in ("ENV", "VLA", "SAM3"):
-        monkeypatch.setenv(f"RPENT_{component}_ENDPOINT", "http://unused.invalid:9999")
+        monkeypatch.setenv(f"HARNESSVLA_{component}_ENDPOINT", "http://unused.invalid:9999")
 
     def start_runtime(args, output, events, components, **kwargs):
         assert args.env_endpoint is args.am_endpoint is args.sam3_endpoint is None
@@ -147,13 +104,8 @@ def test_manual_startup_reset_before_action(
         assert kwargs["task_description"] == ""
         return [], {"env": env}
 
-    monkeypatch.setattr(
-        "robots.dual_franka.robot_spec._init_runtime",
-        start_runtime,
-    )
-    monkeypatch.setattr(
-        DualFrankaToolkit, "_ask_operator", lambda *args, **kwargs: "done"
-    )
+    monkeypatch.setattr("environments.real_world.dual_franka.register_robot_environment.initialize_robot_runtime", start_runtime)
+    monkeypatch.setattr(DualFrankaToolkit, "_ask_operator", lambda *args, **kwargs: "done")
     if outcome == "reset_failure":
         monkeypatch.setattr(env, "reset", lambda: {"ok": False})
     if outcome == "capture_failure":
@@ -198,28 +150,12 @@ def test_manual_startup_reset_before_action(
         ("reset", {"unexpected": True}),
     ],
 )
-def test_invalid_manual_call_never_starts_runtime(
-    monkeypatch, tmp_path, primitive, params
-):
+def test_invalid_manual_call_never_starts_runtime(monkeypatch, tmp_path, primitive, params):
     def forbidden_runtime(*args, **kwargs):
         pytest.fail("invalid input must not initialize services")
 
-    monkeypatch.setattr(
-        "robots.dual_franka.robot_spec._init_runtime", forbidden_runtime
-    )
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "manual",
-            "--output-dir",
-            str(tmp_path),
-            "--primitive",
-            primitive,
-            "--params",
-            json.dumps(params),
-        ],
-    )
+    monkeypatch.setattr("environments.real_world.dual_franka.register_robot_environment.initialize_robot_runtime", forbidden_runtime)
+    monkeypatch.setattr(sys, "argv", ["manual", "--output-dir", str(tmp_path), "--primitive", primitive, "--params", json.dumps(params)])
     with pytest.raises(ValueError):
         manual.main()
 
@@ -240,18 +176,7 @@ class FakeSam3Client:
         assert point is None
         mask = np.zeros((8, 8), dtype=bool)
         mask[3:6, 3:6] = True
-        return type(
-            "FakeSam3Result",
-            (),
-            {
-                "found": True,
-                "score": 0.91,
-                "box": [3.0, 3.0, 5.0, 5.0],
-                "mask": mask,
-                "mask_shape": mask.shape,
-                "reason": None,
-            },
-        )()
+        return type("FakeSam3Result", (), {"found": True, "score": 0.91, "box": [3.0, 3.0, 5.0, 5.0], "mask": mask, "mask_shape": mask.shape, "reason": None})()
 
 
 class BoundaryEnv(FakeEnv):
@@ -262,14 +187,8 @@ class BoundaryEnv(FakeEnv):
 
     def get_robot_state(self):
         return {
-            "left_arm": {
-                "tcp_pose": [0.5, -0.2, 0.5, 0.0, 0.0, 0.0, 1.0],
-                "gripper_open": True,
-            },
-            "right_arm": {
-                "tcp_pose": [0.5, 0.2, self._right_z, 0.0, 0.0, 0.0, 1.0],
-                "gripper_open": self._right_open,
-            },
+            "left_arm": {"tcp_pose": [0.5, -0.2, 0.5, 0.0, 0.0, 0.0, 1.0], "gripper_open": True},
+            "right_arm": {"tcp_pose": [0.5, 0.2, self._right_z, 0.0, 0.0, 0.0, 1.0], "gripper_open": self._right_open},
         }
 
     def chunk_step(self, actions):
@@ -281,11 +200,7 @@ class BoundaryEnv(FakeEnv):
 
 def _primitives(env: FakeEnv, *, model=None, check_cancelled=lambda: None):
     return DualFrankaPrimitives(
-        env=env,
-        model=model,
-        task_description="default task",
-        vla_instruction="test policy instruction",
-        check_cancelled=check_cancelled,
+        env=env, model=model, task_description="default task", vla_instruction="test policy instruction", check_cancelled=check_cancelled
     )
 
 
@@ -293,15 +208,9 @@ def _tool_names(toolkit: DualFrankaToolkit) -> set[str]:
     return set(toolkit._tools)
 
 
-def test_scene_reset_is_required_in_both_modes(
-    tmp_path: Path, dual_franka_robot_config: Path
-):
+def test_scene_reset_is_required_in_both_modes(tmp_path: Path, dual_franka_robot_config: Path):
     set_robot_config_path(dual_franka_robot_config)
-    base_kwargs = {
-        "env": FakeEnv(),
-        "model": None,
-        "task_description": "default task",
-    }
+    base_kwargs = {"env": FakeEnv(), "model": None, "task_description": "default task"}
     evaluation = DualFrankaToolkit(
         runtime_kwargs=dict(base_kwargs),
         dashboard_events=NullDashboardEventSink(),
@@ -312,96 +221,60 @@ def test_scene_reset_is_required_in_both_modes(
     exploration = DualFrankaToolkit(
         runtime_kwargs=dict(base_kwargs),
         dashboard_events=NullDashboardEventSink(),
-        memory=MemoryManager(
-            tmp_path / "explore-memory",
-            memory_access="inbox_write",
-            inbox_cell_tag="dual_franka_t4",
-        ),
+        memory=MemoryManager(tmp_path / "explore-memory", memory_access="inbox_write", inbox_cell_tag="dual_franka_t4"),
         mode="exploration",
         attempts_per_session=2,
         state_output_dir=tmp_path / "explore-state",
     )
 
-    assert evaluation.state.load("recording_fingerprint.json", step=None)[
-        "robot_config"
-    ]
+    assert evaluation.state.load("recording_fingerprint.json", step=None)["robot_config"]
     assert "request_scene_reset" in _tool_names(evaluation)
     assert base_kwargs["env"].resets == 0
-    assert evaluation.execute_tool(
-        "move_delta", {"arm": "right", "delta_xyz": [0, 0, 0.01]}
-    ).is_error
+    assert evaluation.execute_tool("move_delta", {"arm": "right", "delta_xyz": [0, 0, 0.01]}).is_error
     assert "request_operator_verdict" in _tool_names(evaluation)
-    refused_eval = evaluation.execute_tool(
-        "finish", {"status": "success", "summary": "not confirmed"}
-    )
+    refused_eval = evaluation.execute_tool("finish", {"status": "success", "summary": "not confirmed"})
     assert refused_eval.data["error"] == "finish refused"
     assert refused_eval.data.get("_finish", False) is False
-    evaluation._read_operator_line = lambda prompt: "done"
-    assert not evaluation.execute_tool(
-        "request_scene_reset", {"reason": "prepare"}
-    ).is_error
+    evaluation.read_operator_line = lambda prompt: "done"
+    assert not evaluation.execute_tool("request_scene_reset", {"reason": "prepare"}).is_error
     assert base_kwargs["env"].resets == 1
-    assert not evaluation.execute_tool(
-        "move_delta", {"arm": "right", "delta_xyz": [0, 0, 0.01]}
-    ).is_error
-    evaluation._read_operator_line = lambda prompt: "success checked by operator"
+    assert not evaluation.execute_tool("move_delta", {"arm": "right", "delta_xyz": [0, 0, 0.01]}).is_error
+    evaluation.read_operator_line = lambda prompt: "success checked by operator"
     evaluation.execute_tool("request_operator_verdict", {})
-    accepted_eval = evaluation.execute_tool(
-        "finish", {"status": "success", "summary": "confirmed"}
-    )
+    accepted_eval = evaluation.execute_tool("finish", {"status": "success", "summary": "confirmed"})
     assert accepted_eval.data.get("_finish", False) is True
     assert evaluation.solved()
     assert "request_scene_reset" in _tool_names(exploration)
     assert "request_operator_verdict" in _tool_names(exploration)
 
-    refused = exploration.execute_tool(
-        "finish",
-        {"status": "success", "summary": "agent thinks done"},
-    )
+    refused = exploration.execute_tool("finish", {"status": "success", "summary": "agent thinks done"})
     assert refused.data["error"].startswith("finish refused")
     assert refused.data.get("_finish", False) is False
 
-    exploration._read_operator_line = lambda prompt: "done"
+    exploration.read_operator_line = lambda prompt: "done"
     exploration.execute_tool("request_scene_reset", {"reason": "prepare"})
-    exploration._read_operator_line = lambda prompt: "success"
+    exploration.read_operator_line = lambda prompt: "success"
     exploration.execute_tool("request_operator_verdict", {})
-    accepted = exploration.execute_tool(
-        "finish",
-        {"status": "success", "summary": "operator accepted"},
-    )
+    accepted = exploration.execute_tool("finish", {"status": "success", "summary": "operator accepted"})
     assert accepted.data.get("_finish", False) is True
     assert accepted.data["operator_verdict"] == "success"
 
 
-def test_scene_reset_waits_for_operator_then_resets_robot(
-    tmp_path: Path, dual_franka_robot_config: Path
-):
+def test_scene_reset_waits_for_operator_then_resets_robot(tmp_path: Path, dual_franka_robot_config: Path):
     set_robot_config_path(dual_franka_robot_config)
     env = FakeEnv()
     exploration = DualFrankaToolkit(
-        runtime_kwargs={
-            "env": env,
-            "model": None,
-            "task_description": "default task",
-        },
+        runtime_kwargs={"env": env, "model": None, "task_description": "default task"},
         dashboard_events=NullDashboardEventSink(),
-        memory=MemoryManager(
-            tmp_path / "explore-memory",
-            memory_access="inbox_write",
-            inbox_cell_tag="dual_franka_t4",
-        ),
+        memory=MemoryManager(tmp_path / "explore-memory", memory_access="inbox_write", inbox_cell_tag="dual_franka_t4"),
         mode="exploration",
         attempts_per_session=2,
         state_output_dir=tmp_path / "explore-state",
     )
-    exploration._read_operator_line = lambda prompt: "done"
+    exploration.read_operator_line = lambda prompt: "done"
 
     result = exploration.execute_tool(
-        "request_scene_reset",
-        {
-            "reason": "retry with restored layout",
-            "expected_scene_state": "objects back at the starting positions",
-        },
+        "request_scene_reset", {"reason": "retry with restored layout", "expected_scene_state": "objects back at the starting positions"}
     ).data
 
     assert env.resets == 1
@@ -412,18 +285,18 @@ def test_scene_reset_waits_for_operator_then_resets_robot(
 
 
 def test_arm_and_vec3_validation_and_motion_forwarding():
-    env = FakeEnv()
-    primitives = _primitives(env)
+    environment = FakeEnv()
+    primitives = _primitives(environment)
 
     primitives.move_delta("left", [0.01, 0.0, -0.02])
     primitives.rotate_delta("right", [0.0, 0.0, 0.1])
     primitives.open_gripper("left")
     primitives.close_gripper("right")
 
-    assert env.moves[0][0] == "left"
-    np.testing.assert_allclose(env.moves[0][1], [0.01, 0.0, -0.02])
-    assert env.rotations[0][0] == "right"
-    assert env.grippers == [("left", True), ("right", False)]
+    assert environment.moves[0][0] == "left"
+    np.testing.assert_allclose(environment.moves[0][1], [0.01, 0.0, -0.02])
+    assert environment.rotations[0][0] == "right"
+    assert environment.grippers == [("left", True), ("right", False)]
 
     assert coerce_arm("LEFT") == "left"
     with pytest.raises(ValueError, match="left.*right"):
@@ -431,17 +304,11 @@ def test_arm_and_vec3_validation_and_motion_forwarding():
 
 
 def test_dump_state_saves_three_camera_artifacts(tmp_path: Path):
-    env = FakeEnv()
-    primitives = _primitives(env)
+    environment = FakeEnv()
+    primitives = _primitives(environment)
     state = EnvState(tmp_path)
 
-    record = dump_state(
-        primitives,
-        state,
-        command={"action": "move_delta"},
-        result={"ok": True},
-        elapsed_s=0.2,
-    )
+    record = dump_state(primitives, state, command={"action": "move_delta"}, result={"ok": True}, elapsed_s=0.2)
 
     assert record.artifacts == {
         "left_wrist.png",
@@ -467,13 +334,8 @@ def test_dump_state_saves_three_camera_artifacts(tmp_path: Path):
 
 def test_dashboard_discovers_dual_franka_camera_artifacts(tmp_path: Path):
     state = EnvState(tmp_path / "state")
-    record = dump_state(
-        _primitives(FakeEnv()), state, command=None, result=None, elapsed_s=None
-    )
-    dashboard = DashboardState(
-        output_dir=tmp_path,
-        dashboard_spec=get_robot_spec().resolve_dashboard(argparse.Namespace()),
-    )
+    record = dump_state(_primitives(FakeEnv()), state, command=None, result=None, elapsed_s=None)
+    dashboard = DashboardState(output_dir=tmp_path, dashboard_spec=get_robot_spec().resolve_dashboard(argparse.Namespace()))
     dashboard.emit(StepRecordEvent(record, state))
 
     for camera in ("base", "d455", "left_wrist", "right_wrist"):
@@ -482,8 +344,8 @@ def test_dashboard_discovers_dual_franka_camera_artifacts(tmp_path: Path):
 
 
 def test_view_env_state_emits_multimodal_image_blocks(tmp_path: Path):
-    env = FakeEnv()
-    primitives = _primitives(env)
+    environment = FakeEnv()
+    primitives = _primitives(environment)
     state = EnvState(tmp_path)
 
     dump_state(primitives, state, command=None, result=None, elapsed_s=None)
@@ -496,39 +358,19 @@ def test_view_env_state_emits_multimodal_image_blocks(tmp_path: Path):
     assert output["artifact_images"] == ["base", "d455", "left_wrist", "right_wrist"]
 
     blocks = mcp_result(output_native)["content"]
-    image_blocks = [b for b in blocks if b.get("type") == "image"]
+    image_blocks = [block for block in blocks if block.get("type") == "image"]
     assert len(image_blocks) == 1
-    text_block = next(b for b in blocks if b.get("type") == "text")
+    text_block = next(block for block in blocks if block.get("type") == "text")
     # Image bytes must be lifted out of the text block, not serialized into it.
     assert "_image_" not in text_block["text"]
 
 
 @pytest.mark.parametrize("intrinsics_key", ["raw_color_intrinsics", "color_intrinsics"])
-def test_back_project_reads_rpent_state_artifacts(tmp_path: Path, intrinsics_key: str):
+def test_back_project_reads_harnessvla_state_artifacts(tmp_path: Path, intrinsics_key: str):
     state = EnvState(tmp_path)
-    with state.record_step(
-        state={
-            "raw": {
-                "left": {"tcp_pose": [0, 0, 0, 0, 0, 0, 1]},
-                "right": {"tcp_pose": [0, 0, 0, 0, 0, 0, 1]},
-            }
-        }
-    ) as step:
+    with state.record_step(state={"raw": {"left": {"tcp_pose": [0, 0, 0, 0, 0, 0, 1]}, "right": {"tcp_pose": [0, 0, 0, 0, 0, 0, 1]}}}) as step:
         state.save("base_depth.npy", np.full((4, 4), 0.5), step=step)
-        state.save(
-            "camera_meta.json",
-            {
-                "base_0_rgb": {
-                    intrinsics_key: {
-                        "fx": 100,
-                        "fy": 100,
-                        "ppx": 2,
-                        "ppy": 2,
-                    }
-                }
-            },
-            step=step,
-        )
+        state.save("camera_meta.json", {"base_0_rgb": {intrinsics_key: {"fx": 100, "fy": 100, "ppx": 2, "ppy": 2}}}, step=step)
 
     config = tmp_path / "robot_config.yaml"
     fixtures = Path(__file__).parent / "fixtures"
@@ -561,9 +403,7 @@ def test_back_project_reads_rpent_state_artifacts(tmp_path: Path, intrinsics_key
     assert len(result["point_xyz"]) == 3
 
 
-def test_load_calibration_bundle_merges_easy_handeye_yamls_and_robot_config(
-    tmp_path: Path,
-):
+def test_load_calibration_bundle_merges_easy_handeye_yamls_and_robot_config(tmp_path: Path):
     config = tmp_path / "robot_config.yaml"
     fixtures = Path(__file__).parent / "fixtures"
     config.write_text(
@@ -589,16 +429,10 @@ def test_load_calibration_bundle_merges_easy_handeye_yamls_and_robot_config(
         set_robot_config_path(None)
 
     # easy_handeye YAML entries load verbatim, keyed by camera role.
-    assert bundle["base_camera"]["source_name"] == (
-        "third_to_right_base_calib_eye_on_base.yaml"
-    )
+    assert bundle["base_camera"]["source_name"] == ("third_to_right_base_calib_eye_on_base.yaml")
     assert bundle["base_camera"]["parameters"]["robot_base_frame"] == "right_base"
-    assert bundle["base_camera"]["transformation"]["qw"] == pytest.approx(
-        0.39683199797658536
-    )
-    assert bundle["d455_camera"]["transformation"]["x"] == pytest.approx(
-        1.0742812281624636
-    )
+    assert bundle["base_camera"]["transformation"]["qw"] == pytest.approx(0.39683199797658536)
+    assert bundle["d455_camera"]["transformation"]["x"] == pytest.approx(1.0742812281624636)
     # Robot-config sections merge on top of the YAML entries.
     assert bundle["base_camera"]["localization_validity"] == {"depth_m": [0.2, 0.9]}
     assert bundle["base_frames"]["T_right_base_left_base"]["matrix"][0][3] == 0.02
@@ -606,9 +440,7 @@ def test_load_calibration_bundle_merges_easy_handeye_yamls_and_robot_config(
 
 def test_load_calibration_bundle_rejects_missing_easy_handeye_yaml(tmp_path: Path):
     config = tmp_path / "robot_config.yaml"
-    config.write_text(
-        "perception:\n  calibration:\n    base_camera: /nonexistent/base_camera.yaml\n"
-    )
+    config.write_text("perception:\n  calibration:\n    base_camera: /nonexistent/base_camera.yaml\n")
     set_robot_config_path(config)
     try:
         with pytest.raises(ValueError, match="base_camera"):
@@ -618,34 +450,12 @@ def test_load_calibration_bundle_rejects_missing_easy_handeye_yaml(tmp_path: Pat
 
 
 @pytest.mark.parametrize("parallel", [False, True])
-def test_back_project_returns_annotated_image_block(
-    tmp_path: Path, monkeypatch, parallel
-):
+def test_back_project_returns_annotated_image_block(tmp_path: Path, monkeypatch, parallel):
     state = EnvState(tmp_path)
-    with state.record_step(
-        state={
-            "raw": {
-                "left": {"tcp_pose": np.array([0, 0, 0, 0, 0, 0, 1])},
-                "right": {"tcp_pose": [0, 0, 0, 0, 0, 0, 1]},
-            }
-        }
-    ) as step:
+    with state.record_step(state={"raw": {"left": {"tcp_pose": np.array([0, 0, 0, 0, 0, 0, 1])}, "right": {"tcp_pose": [0, 0, 0, 0, 0, 0, 1]}}}) as step:
         state.save("d455.png", np.zeros((8, 8, 3), dtype=np.uint8), step=step)
         state.save("d455_depth.npy", np.full((8, 8), 0.5), step=step)
-        state.save(
-            "camera_meta.json",
-            {
-                "d455_rgb": {
-                    "color_intrinsics": {
-                        "fx": 100,
-                        "fy": 100,
-                        "ppx": 4,
-                        "ppy": 4,
-                    }
-                }
-            },
-            step=step,
-        )
+        state.save("camera_meta.json", {"d455_rgb": {"color_intrinsics": {"fx": 100, "fy": 100, "ppx": 4, "ppy": 4}}}, step=step)
 
     config = tmp_path / "robot_config.yaml"
     fixtures = Path(__file__).parent / "fixtures"
@@ -703,20 +513,14 @@ def test_back_project_returns_annotated_image_block(
         monkeypatch.setattr(state, "save", save)
         following = call(target_name="following")
         following_paths = following.data["diagnostic_artifacts"]
-        assert following_paths["report_json"] not in {
-            str(state.artifact_path(name)) for name in failed_names
-        }
-        assert following_paths["annotated_image"] not in {
-            str(state.artifact_path(name)) for name in saved_images
-        }
+        assert following_paths["report_json"] not in {str(state.artifact_path(name)) for name in failed_names}
+        assert following_paths["annotated_image"] not in {str(state.artifact_path(name)) for name in saved_images}
         assert state.load_bytes(saved_images[0]) == failed_image
     finally:
         set_robot_config_path(None)
 
     for key in ("report_json", "annotated_image"):
-        assert len({item.data["diagnostic_artifacts"][key] for item in results}) == len(
-            targets
-        )
+        assert len({item.data["diagnostic_artifacts"][key] for item in results}) == len(targets)
     for target, item in zip(targets, results, strict=True):
         paths = item.data["diagnostic_artifacts"]
         report = json.loads(Path(paths["report_json"]).read_text())
@@ -729,16 +533,8 @@ def test_back_project_returns_annotated_image_block(
     assert result["left_tcp_xyz"] == [0.01, 0.69, 0.0]
     assert result["right_tcp_xyz"] == [0.0, 0.0, 0.0]
     point = np.asarray(result["point_xyz"])
-    np.testing.assert_allclose(
-        result["delta_left_tcp_to_point_xyz"],
-        point - np.asarray(result["left_tcp_xyz"]),
-        atol=1e-5,
-    )
-    np.testing.assert_allclose(
-        result["delta_right_tcp_to_point_xyz"],
-        point - np.asarray(result["right_tcp_xyz"]),
-        atol=1e-5,
-    )
+    np.testing.assert_allclose(result["delta_left_tcp_to_point_xyz"], point - np.asarray(result["left_tcp_xyz"]), atol=1e-5)
+    np.testing.assert_allclose(result["delta_right_tcp_to_point_xyz"], point - np.asarray(result["right_tcp_xyz"]), atol=1e-5)
     assert result["diagnostic_artifacts"]["annotated_image"].endswith(".png")
     assert result_native.images and all(result_native.images)
     assert result["image_block_order"] == ["d455_selection_diagnostic"]
@@ -753,30 +549,10 @@ def test_back_project_returns_annotated_image_block(
 @pytest.mark.parametrize("parallel", [False, True])
 def test_segment_returns_mask_overlay_and_world_point(tmp_path, monkeypatch, parallel):
     state = EnvState(tmp_path)
-    with state.record_step(
-        state={
-            "raw": {
-                "left": {"tcp_pose": [0, 0, 0, 0, 0, 0, 1]},
-                "right": {"tcp_pose": [0, 0, 0, 0, 0, 0, 1]},
-            }
-        }
-    ) as step:
+    with state.record_step(state={"raw": {"left": {"tcp_pose": [0, 0, 0, 0, 0, 0, 1]}, "right": {"tcp_pose": [0, 0, 0, 0, 0, 0, 1]}}}) as step:
         state.save("d455.png", np.zeros((8, 8, 3), dtype=np.uint8), step=step)
         state.save("d455_depth.npy", np.full((8, 8), 0.5), step=step)
-        state.save(
-            "camera_meta.json",
-            {
-                "d455_rgb": {
-                    "color_intrinsics": {
-                        "fx": 100,
-                        "fy": 100,
-                        "ppx": 4,
-                        "ppy": 4,
-                    }
-                }
-            },
-            step=step,
-        )
+        state.save("camera_meta.json", {"d455_rgb": {"color_intrinsics": {"fx": 100, "fy": 100, "ppx": 4, "ppy": 4}}}, step=step)
 
     config = tmp_path / "robot_config.yaml"
     fixtures = Path(__file__).parent / "fixtures"
@@ -818,13 +594,7 @@ def test_segment_returns_mask_overlay_and_world_point(tmp_path, monkeypatch, par
     monkeypatch.setattr(state, "save", synchronized_save)
     set_robot_config_path(config)
     try:
-        call = partial(
-            segment,
-            prompt="white cardboard box interior",
-            min_valid_depth_pixels=1,
-            state=state,
-            sam3_client=FakeSam3Client(),
-        )
+        call = partial(segment, prompt="white cardboard box interior", min_valid_depth_pixels=1, state=state, sam3_client=FakeSam3Client())
         with ThreadPoolExecutor(max_workers=len(targets)) as pool:
             results = list(pool.map(lambda target: call(target_name=target), targets))
         result_native = results[0]
@@ -849,9 +619,7 @@ def test_segment_returns_mask_overlay_and_world_point(tmp_path, monkeypatch, par
         assert following.data["segment_artifact"] not in failed_names
         assert following.data["overlay_artifact"] != failed.data["overlay_artifact"]
         assert state.load_bytes(failed.data["overlay_artifact"]) == failed_overlay
-        assert (
-            state.load(following.data["segment_artifact"])["target_name"] == "following"
-        )
+        assert state.load(following.data["segment_artifact"])["target_name"] == "following"
     finally:
         set_robot_config_path(None)
 
@@ -893,19 +661,19 @@ def test_segment_without_sam3_client_falls_back(tmp_path: Path):
 
 
 def test_vla_grasp_runs_bounded_chunks():
-    env = FakeEnv()
-    primitives = _primitives(env, model=FakeModel())
+    environment = FakeEnv()
+    primitives = _primitives(environment, model=FakeModel())
 
     result_native = primitives.vla_grasp("hand over the cube", max_chunks=3)
     result = result_native.data
 
     assert result["chunks_executed"] == 3
-    assert len(env.chunks) == 3
+    assert len(environment.chunks) == 3
 
 
 def test_recover_joint_posture_forwards_to_env():
-    env = FakeEnv()
-    primitives = _primitives(env)
+    environment = FakeEnv()
+    primitives = _primitives(environment)
 
     result_native = primitives.recover_joint_posture(reason="joint drift")
     result = result_native.data
@@ -916,18 +684,16 @@ def test_recover_joint_posture_forwards_to_env():
 
 def test_named_vla_uses_configured_instruction_and_semantic_boundary():
     instruction = "custom checkpoint instruction"
-    env = BoundaryEnv()
+    environment = BoundaryEnv()
     primitives = DualFrankaPrimitives(
-        env=env,
+        env=environment,
         model=FakeModel(expected_prompt=instruction),
         task_description="planner task description",
         vla_instruction=instruction,
         check_cancelled=lambda: None,
     )
 
-    result_native = primitives.vla_right_grasp(
-        prompt="grasp the next task-allowed object", max_chunks=2
-    )
+    result_native = primitives.vla_right_grasp(prompt="grasp the next task-allowed object", max_chunks=2)
     result = result_native.data
 
     assert result["ok"]
@@ -936,4 +702,4 @@ def test_named_vla_uses_configured_instruction_and_semantic_boundary():
     assert result["effective_policy_prompt"] == instruction
     assert result["boundary"] == "grasp"
     assert result["boundary_reached"]
-    assert len(env.chunks) == 3
+    assert len(environment.chunks) == 3

@@ -1,63 +1,34 @@
 # Copyright 2026 The RPent Authors.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     https://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
-
-"""Resolve a nearby uniformly colored object using metric depth boundaries."""
+"""结合颜色与深度边界，定位邻近的同色物体区域。"""
 
 import re
-
 import numpy as np
 from PIL import Image
-from scipy.ndimage import (
-    binary_dilation,
-    binary_erosion,
-    distance_transform_edt,
-    find_objects,
-    label,
-)
-
+from scipy.ndimage import binary_dilation, binary_erosion, distance_transform_edt, find_objects, label
+from scipy.spatial import ConvexHull, QhullError
 from toolkits.geometry.depth_foreground import local_depth_range
 
 # Hue is cyclic. These are ordinary sRGB hue angles, independent of the camera and object class.
-HUES = {
-    "red": 0,
-    "orange": 30,
-    "yellow": 57,
-    "green": 120,
-    "cyan": 180,
-    "blue": 230,
-    "purple": 280,
-    "pink": 330,
-}
+HUES = {"red": 0, "orange": 30, "yellow": 57, "green": 120, "cyan": 180, "blue": 230, "purple": 280, "pink": 330}
 
 
-def _rectangular_top(world, valid, mask, up):
-    from scipy.spatial import ConvexHull, QhullError
+def measure_rectangular_top(world, valid, mask, up):
 
-    from toolkits.geometry.geometry import _basis
-    from toolkits.geometry.rgbd_parts import _face
+    from toolkits.geometry.fit_point_cloud_shapes import plane_basis_vectors
+    from toolkits.geometry.rgbd_parts import select_upward_face
 
     cloud = world[valid & mask]
     if len(cloud) < 30:
         return False
-    face = _face(cloud, up)
+    face = select_upward_face(cloud, up)
     if face is None:
         return False
     center, normal, samples = face
     if normal @ up < 0.90:
         return False
-    xy = (samples - center) @ np.stack(_basis(normal), axis=1)
+    xy = (samples - center) @ np.stack(plane_basis_vectors(normal), axis=1)
     try:
         hull = ConvexHull(xy)
     except QhullError:
@@ -67,24 +38,16 @@ def _rectangular_top(world, valid, mask, up):
     angles = np.arctan2(edges[:, 1], edges[:, 0])
     directions = np.stack((np.cos(angles), np.sin(angles)), axis=1)
     transverse = np.stack((-directions[:, 1], directions[:, 0]), axis=1)
-    box_area = np.min(
-        np.ptp(vertices @ directions.T, axis=0)
-        * np.ptp(vertices @ transverse.T, axis=0)
-    )
+    box_area = np.min(np.ptp(vertices @ directions.T, axis=0) * np.ptp(vertices @ transverse.T, axis=0))
     return box_area > 0 and hull.volume >= 0.9 * box_area
 
 
-def _isolated_contour(cc, areas, jump, optical, valid, world, up):
-    """A distant compact contour must be unique and show foreground or contact evidence."""
+def isolated_contour(cc, areas, jump, optical, valid, world, up):
+    """远处紧凑轮廓须唯一，并具备前景或接触证据。"""
     candidates = []
     height, width = valid.shape
     for component, box in enumerate(find_objects(cc), start=1):
-        if (
-            box is None
-            or not max(35, 0.00015 * height * width)
-            <= areas[component]
-            <= 0.18 * height * width
-        ):
+        if box is None or not max(35, 0.00015 * height * width) <= areas[component] <= 0.18 * height * width:
             continue
         ys, xs = box
         if ys.start < 3 or xs.start < 3 or ys.stop > height - 3 or xs.stop > width - 3:
@@ -99,13 +62,9 @@ def _isolated_contour(cc, areas, jump, optical, valid, world, up):
         boundary = float(np.mean(jump[roi][shell] > 0.012))
         if boundary < 0.50 or outside.sum() < 10:
             continue
-        isolated = (
-            boundary >= 0.9
-            and np.quantile(optical[roi][outside], 0.25)
-            > np.quantile(optical[roi][mask], 0.75) + 0.012
-        )
+        isolated = boundary >= 0.9 and np.quantile(optical[roi][outside], 0.25) > np.quantile(optical[roi][mask], 0.75) + 0.012
         if world is not None and up is not None:
-            if not _rectangular_top(world[roi], valid[roi], mask, up):
+            if not measure_rectangular_top(world[roi], valid[roi], mask, up):
                 continue
             if not isolated:
                 from toolkits.geometry.depth_foreground import nearby_support_height
@@ -117,15 +76,7 @@ def _isolated_contour(cc, areas, jump, optical, valid, world, up):
                     continue
         elif not isolated:
             continue
-        candidates.append(
-            (
-                component,
-                boundary,
-                "unique_occluding_contour"
-                if isolated
-                else "unique_rectangular_top_on_support",
-            )
-        )
+        candidates.append((component, boundary, "unique_occluding_contour" if isolated else "unique_rectangular_top_on_support"))
         if len(candidates) > 1:
             return None
     return candidates[0] if candidates else None
@@ -133,36 +84,28 @@ def _isolated_contour(cc, areas, jump, optical, valid, world, up):
 
 def described_hue(query):
     phrase = re.split(r"\bwith\b|,|\bexcluding\b", query.lower(), maxsplit=1)[0]
-    words = set(
-        re.findall(
-            r"\b(?:red|orange|yellow|green|cyan|blue|purple|pink|white|black|gray|grey|brown)\b",
-            phrase,
-        )
-    )
+    words = set(re.findall(r"\b(?:red|orange|yellow|green|cyan|blue|purple|pink|white|black|gray|grey|brown)\b", phrase))
     return words.pop() if len(words) == 1 and words.issubset(HUES) else None
 
 
-def _color_pixels(rgb, valid, color):
-    hue, sat, val = np.moveaxis(
-        np.asarray(Image.fromarray(rgb).convert("HSV"), dtype=float) / 255, -1, 0
-    )
+def color_pixels(rgb, valid, color):
+    hue, sat, val = np.moveaxis(np.asarray(Image.fromarray(rgb).convert("HSV"), dtype=float) / 255, -1, 0)
     delta = np.abs((360 * hue - HUES[color] + 180) % 360 - 180)
     return valid & (delta < 24) & (sat > 0.43) & (val > 0.18)
 
 
-def _components(rgb, optical, valid, color, *, match=None):
+def find_connected_color_regions(rgb, optical, valid, color, *, match=None):
     if match is None:
-        match = _color_pixels(rgb, valid, color)
+        match = color_pixels(rgb, valid, color)
     jump = local_depth_range(optical, valid)
     cc, n = label(match & (jump < 0.015))
     return cc, n, jump
 
 
-def _top_footprint(world, valid, mask, up):
-    """Rectangularity and side ratio of the resolved top, including its eroded edge."""
-    from scipy.spatial import ConvexHull, QhullError
+def top_footprint(world, valid, mask, up):
+    """测量已分辨顶面及腐蚀边缘的矩形度和边长比。"""
 
-    from toolkits.geometry.geometry import _basis
+    from toolkits.geometry.fit_point_cloud_shapes import plane_basis_vectors
 
     levels = world @ up
     top = np.quantile(levels[mask], 0.95)
@@ -173,7 +116,7 @@ def _top_footprint(world, valid, mask, up):
     # Extend the measured top at its own boundary. Dilation from the whole
     # silhouette can reach a separate coplanar object beside the lower wall.
     face = binary_dilation(top_pixels, iterations=3, mask=band)
-    xy = world[face] @ np.stack(_basis(up), axis=1)
+    xy = world[face] @ np.stack(plane_basis_vectors(up), axis=1)
     try:
         hull = ConvexHull(xy)
     except QhullError:
@@ -187,8 +130,7 @@ def _top_footprint(world, valid, mask, up):
     best = np.argmin(width * height)
     a, b = sorted((width[best], height[best]))
     pitches = np.r_[
-        np.linalg.norm(np.diff(world, axis=0)[face[:-1] & face[1:]], axis=1),
-        np.linalg.norm(np.diff(world, axis=1)[face[:, :-1] & face[:, 1:]], axis=1),
+        np.linalg.norm(np.diff(world, axis=0)[face[:-1] & face[1:]], axis=1), np.linalg.norm(np.diff(world, axis=1)[face[:, :-1] & face[:, 1:]], axis=1)
     ]
     if not len(pitches) or a < 4 * np.median(pitches):
         return 0.0, 0.0, False
@@ -198,43 +140,31 @@ def _top_footprint(world, valid, mask, up):
     def straight_edge(axis):
         along, across = uv[:, axis], uv[:, 1 - axis]
         tolerance = 0.04 * np.ptp(along) + 0.0005
-        return any(
-            np.ptp(across[abs(along - edge) <= tolerance]) > 0.58 * np.ptp(across)
-            for edge in (along.min(), along.max())
-        )
+        return any(np.ptp(across[abs(along - edge) <= tolerance]) > 0.58 * np.ptp(across) for edge in (along.min(), along.max()))
 
     return hull.volume / (a * b), a / b, int(straight_edge(0)) + int(straight_edge(1))
 
 
-def _has_flat_side(world, mask, up):
-    """Distinguish a partly covered cuboid wall from a cut through a round object."""
-    from toolkits.geometry.geometry import _basis
+def has_flat_side(world, mask, up):
+    """区分部分遮挡的长方体侧面与圆形物体截面。"""
+    from toolkits.geometry.fit_point_cloud_shapes import plane_basis_vectors
 
-    axes = np.stack(_basis(up), axis=1)
+    axes = np.stack(plane_basis_vectors(up), axis=1)
     dr = world[2:, 1:-1] - world[:-2, 1:-1]
     dc = world[1:-1, 2:] - world[1:-1, :-2]
     cross = np.cross(dr, dc)
     lengths = np.linalg.norm(cross, axis=2)
     normals = cross / np.maximum(lengths[..., None], 1e-12)
-    vertical = (
-        binary_erosion(mask)[1:-1, 1:-1]
-        & (lengths > 1e-10)
-        & (abs(normals @ up) < 0.25)
-    )
+    vertical = binary_erosion(mask)[1:-1, 1:-1] & (lengths > 1e-10) & (abs(normals @ up) < 0.25)
     if vertical.sum() < 12:
         return False
     points = world[mask]
-    span = max(
-        np.max(np.ptp(np.quantile(points @ axes, [0.03, 0.97], axis=0), axis=0)),
-        np.ptp(np.quantile(points @ up, [0.03, 0.97])),
-    )
+    span = max(np.max(np.ptp(np.quantile(points @ axes, [0.03, 0.97], axis=0), axis=0)), np.ptp(np.quantile(points @ up, [0.03, 0.97])))
     points = world[1:-1, 1:-1][vertical]
     horizontal = normals[vertical] @ axes
     angle = np.arctan2(horizontal[:, 1], horizontal[:, 0])
     for direction in np.linspace(0, np.pi, 60, endpoint=False):
-        aligned = abs((angle - direction + np.pi / 2) % np.pi - np.pi / 2) < np.deg2rad(
-            6
-        )
+        aligned = abs((angle - direction + np.pi / 2) % np.pi - np.pi / 2) < np.deg2rad(6)
         if aligned.sum() < max(12, 0.25 * len(points)):
             continue
         face = points[aligned]
@@ -246,25 +176,21 @@ def _has_flat_side(world, mask, up):
     return False
 
 
-def _unresolved_fragment(match, components, chosen, optical, valid):
-    """Account for separate colored slivers erased by depth-edge filtering."""
+def unresolved_fragment(match, components, chosen, optical, valid):
+    """补偿深度边界筛选移除的独立彩色窄条。"""
     raw, _ = label(match, structure=np.ones((3, 3), dtype=bool))
     areas = np.bincount(raw.ravel())
-    for i, box in enumerate(find_objects(raw), 1):
-        if box is None or areas[i] < 12:
+    for index, box in enumerate(find_objects(raw), 1):
+        if box is None or areas[index] < 12:
             continue
         y, x = box
         roi = np.s_[max(0, y.start - 4) : y.stop + 4, max(0, x.start - 4) : x.stop + 4]
-        material = raw[roi] == i
+        material = raw[roi] == index
         labels = components[roi][material]
-        if (labels == chosen).any() or np.count_nonzero(labels) >= max(
-            20, 0.50 * len(labels)
-        ):
+        if (labels == chosen).any() or np.count_nonzero(labels) >= max(20, 0.50 * len(labels)):
             continue
         outer = binary_dilation(material, iterations=3) & ~material & valid[roi]
-        near = distance_transform_edt(
-            ~material, return_distances=False, return_indices=True
-        )
+        near = distance_transform_edt(~material, return_distances=False, return_indices=True)
         in_front = optical[roi][tuple(near)] - optical[roi] > 0.018
         if outer.any() and np.mean(in_front[outer]) >= 0.12:
             return True
@@ -272,14 +198,14 @@ def _unresolved_fragment(match, components, chosen, optical, valid):
 
 
 def unique_colored_box(observation, color, *, cube):
-    """Find distinct, resolved faces of the described color across the whole view."""
+    """在完整图像中寻找指定颜色的独立可辨表面。"""
     world, valid = observation.world_xyz, observation.valid_mask
     camera, up = observation.camera_to_world, observation.up_direction
     if camera is None or up is None:
         return None, "box_orientation_or_camera_unavailable"
     optical = (world - camera[:3, 3]) @ camera[:3, 2]
-    match = _color_pixels(observation.rgb, valid, color)
-    cc, count, jump = _components(observation.rgb, optical, valid, color, match=match)
+    match = color_pixels(observation.rgb, valid, color)
+    cc, count, jump = find_connected_color_regions(observation.rgb, optical, valid, color, match=match)
     areas = np.bincount(cc.ravel(), minlength=count + 1)
     matches = []
     obscured = []
@@ -292,18 +218,12 @@ def unique_colored_box(observation, color, *, cube):
             continue
         roi = np.s_[max(0, y.start - 5) : y.stop + 5, max(0, x.start - 5) : x.stop + 5]
         local = cc[roi] == i
-        fill, ratio, edges = _top_footprint(world[roi], valid[roi], local, up)
+        fill, ratio, edges = top_footprint(world[roi], valid[roi], local, up)
         shell = binary_dilation(local, iterations=2) & ~local
         if np.mean(jump[roi][shell] > 0.012) < 0.35:
             continue
-        outer = (
-            binary_dilation(local, iterations=4)
-            & ~binary_dilation(local, iterations=2)
-            & valid[roi]
-        )
-        nearest = distance_transform_edt(
-            ~local, return_distances=False, return_indices=True
-        )
+        outer = binary_dilation(local, iterations=4) & ~binary_dilation(local, iterations=2) & valid[roi]
+        nearest = distance_transform_edt(~local, return_distances=False, return_indices=True)
         in_front = optical[roi][tuple(nearest)] - optical[roi] > 0.035
         occlusion = float(np.mean(in_front[outer])) if outer.any() else 0.0
         if cube and edges >= 1 and fill >= 0.50 and ratio >= 0.25 and occlusion >= 0.10:
@@ -316,9 +236,7 @@ def unique_colored_box(observation, color, *, cube):
             # A freestanding block either occludes its surround or rises from support.
             from toolkits.geometry.depth_foreground import nearby_support_height
 
-            isolated = outer.any() and np.quantile(optical[roi][outer], 0.25) > (
-                np.quantile(optical[roi][local], 0.75) + 0.012
-            )
+            isolated = outer.any() and np.quantile(optical[roi][outer], 0.25) > (np.quantile(optical[roi][local], 0.75) + 0.012)
             if not isolated:
                 low, high = np.quantile(world[roi][local] @ up, [0.002, 0.998])
                 support = nearby_support_height(world, valid, cc == i, up, high)
@@ -327,14 +245,7 @@ def unique_colored_box(observation, color, *, cube):
         if complete and (occlusion < 0.22 or (cube and ratio >= 0.92)):
             kind = "unique_measured_colored_box"
         else:
-            if (
-                areas[i] < 180
-                or edges < 2
-                or fill < 0.55
-                or ratio < 0.4
-                or occlusion < 0.12
-                or not _has_flat_side(world[roi], local, up)
-            ):
+            if areas[i] < 180 or edges < 2 or fill < 0.55 or ratio < 0.4 or occlusion < 0.12 or not has_flat_side(world[roi], local, up):
                 continue
             kind = "occluded_box_only_visible_material"
         matches.append((i, kind))
@@ -343,16 +254,14 @@ def unique_colored_box(observation, color, *, cube):
     if not matches:
         return None, "no_resolved_face_of_described_color_and_shape"
     component, kind = matches[0]
-    if any(i != component for i in obscured) or (
-        cube and _unresolved_fragment(match, cc, component, optical, valid)
-    ):
+    if any(i != component for i in obscured) or (cube and unresolved_fragment(match, cc, component, optical, valid)):
         return None, "another_occluded_colored_instance"
     return cc == component, kind
 
 
 def colored_region(rgb, optical, valid, rc, color, *, world=None, up=None):
     h, w = valid.shape
-    cc, n, jump = _components(rgb, optical, valid, color)
+    cc, n, jump = find_connected_color_regions(rgb, optical, valid, color)
     if not n:
         return None
     r, c = rc
@@ -380,7 +289,7 @@ def colored_region(rgb, optical, valid, rc, color, *, world=None, up=None):
         _, chosen, boundary = ranked[0]
         scope = "near_native_point"
     else:
-        unique = _isolated_contour(cc, areas, jump, optical, valid, world, up)
+        unique = isolated_contour(cc, areas, jump, optical, valid, world, up)
         if unique is None:
             return None
         chosen, boundary, scope = unique
@@ -388,16 +297,11 @@ def colored_region(rgb, optical, valid, rc, color, *, world=None, up=None):
     distance = distance_transform_edt(mask)
     if distance.max() < 3:
         return None
-    rows, cols = np.nonzero(distance >= max(2.0, 0.60 * distance.max()))
-    i = np.argmin((rows - r) ** 2 + (cols - c) ** 2)
+    rows, columns = np.nonzero(distance >= max(2.0, 0.60 * distance.max()))
+    i = np.argmin((rows - r) ** 2 + (columns - c) ** 2)
     ys, xs = np.nonzero(mask)
     return (
         mask,
-        [int(rows[i]), int(cols[i])],
-        {
-            "color": color,
-            "anchor_distance_px": float(np.min(np.hypot(ys - r, xs - c))),
-            "depth_boundary_fraction": boundary,
-            "search_scope": scope,
-        },
+        [int(rows[i]), int(columns[i])],
+        {"color": color, "anchor_distance_px": float(np.min(np.hypot(ys - r, xs - c))), "depth_boundary_fraction": boundary, "search_scope": scope},
     )

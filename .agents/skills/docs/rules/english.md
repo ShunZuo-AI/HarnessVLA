@@ -1,11 +1,11 @@
 # Writing English
 
-An English page reads as if one engineer explained RPent to another: direct, concrete, and in standard technical terms. These rules apply to docs pages and all other English project writing: PR descriptions, review comments, commit messages, and issues.
+An English page reads as if one engineer explained HarnessVLA to another: direct, concrete, and in standard technical terms. These rules apply to docs pages and all other English project writing: PR descriptions, review comments, commit messages, and issues.
 
 ## Voice
 
 - Write in plain, readable English understood on the first read. Prefer concrete verbs over stacked noun phrases or stiff spec-sheet wording.
-- Address the reader as "you" and give instructions in the imperative ("Run `rpent --robot libero`", "Set `PI05_CHECKPOINT_PATH`"). Use "we" sparingly, only when walking through an example on a development page.
+- Address the reader as "you" and give instructions in the imperative ("Run `harnessvla --robot libero`", "Set `PI05_CHECKPOINT_PATH`"). Use "we" sparingly, only when walking through an example on a development page.
 - Use present tense and active voice ("The planner calls `move_to`", not "`move_to` is invoked by the planner").
 - Lead with the outcome, then the step.
 - Write "Use X" instead of "Consider using X" or "You may want to use X"; reserve "may" and "might" for real uncertainty.

@@ -1,30 +1,19 @@
 # Copyright 2026 The RPent Authors.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     https://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
-"""Offline agent adapter fixtures, including environments without RLinf."""
+"""为本目录的测试提供 agent_module、make_agent、make_native 等夹具。
+
+Offline agent adapter fixtures, including environments without RLinf."""
 
 import importlib
 import sys
 from copy import deepcopy
 from types import ModuleType, SimpleNamespace
-
 import numpy as np
 import pytest
-
-from robots.robodojo.access import ARX_X5_JOINT_FIELDS, CAMERAS
-from robots.robodojo.env_client import RoboDojoEnvClient
-from robots.robodojo.env_facade import RoboDojoEnvFacade
+from environments.simulation.robodojo.robot_connection_and_control.env_facade import RoboDojoEnvFacade
+from environments.simulation.robodojo.robot_connection_and_control.read_environment_state import CAMERAS, arx_x5_joint_fields
+from environments.simulation.robodojo.robot_connection_and_control.robot_command_client import RoboDojoEnvClient
 
 
 @pytest.fixture
@@ -33,7 +22,7 @@ def agent_module(monkeypatch):
     try:
         importlib.import_module(name)
     except ModuleNotFoundError:
-        # The simulator adapter is optional in RPent's base test environment.
+        # The simulator adapter is optional in HarnessVLA's base test environment.
         stub = ModuleType(name)
 
         class RoboDojoEnv:
@@ -44,10 +33,10 @@ def agent_module(monkeypatch):
 
         stub.RoboDojoEnv = RoboDojoEnv
         monkeypatch.setitem(sys.modules, name, stub)
-    monkeypatch.delitem(sys.modules, "robots.robodojo.rlinf_env", raising=False)
-    module = importlib.import_module("robots.robodojo.rlinf_env")
+    monkeypatch.delitem(sys.modules, "environments.simulation.robodojo.robot_connection_and_control.simulated_action_environment", raising=False)
+    module = importlib.import_module("environments.simulation.robodojo.robot_connection_and_control.simulated_action_environment")
     yield module
-    sys.modules.pop("robots.robodojo.rlinf_env", None)
+    sys.modules.pop("environments.simulation.robodojo.robot_connection_and_control.simulated_action_environment", None)
 
 
 @pytest.fixture
@@ -57,10 +46,8 @@ def make_agent(agent_module):
         agent.meta = meta or {}
         agent.eval_fair = agent.meta.get("mode") == "eval-fair"
         agent._closed = False
-        agent.recorder = recorder or SimpleNamespace(
-            record=lambda obs: None, close=lambda: []
-        )
-        agent.bottle_mon = agent_module._SafetyMonitor()
+        agent.recorder = recorder or SimpleNamespace(record=lambda obs: None, close=lambda: [])
+        agent.bottle_mon = agent_module.SafetyMonitor()
         agent.venv = SimpleNamespace(envs=[slot or SimpleNamespace(env=native)])
         return agent
 
@@ -81,16 +68,8 @@ def _make_native():
         )
         for arm in ("left", "right")
     ]
-    previous = {
-        f"{arm}_arm_joint_state": {"position": [offset] * 6}
-        for arm, offset in (("left", 0.4), ("right", 0.7))
-    }
-    previous.update(
-        {
-            f"{arm}_ee_joint_state": {"position": [val, val]}
-            for arm, val in (("left", -0.01), ("right", 0.017))
-        }
-    )
+    previous = {f"{arm}_arm_joint_state": {"position": [offset] * 6} for arm, offset in (("left", 0.4), ("right", 0.7))}
+    previous.update({f"{arm}_ee_joint_state": {"position": [val, val]} for arm, val in (("left", -0.01), ("right", 0.017))})
     plans = []
 
     def plan(**kwargs):
@@ -99,12 +78,7 @@ def _make_native():
 
     manager = SimpleNamespace(
         robot_list=robots,
-        robot_key=[
-            SimpleNamespace(
-                data=SimpleNamespace(joint_pos_limits=np.tile([-3.14, 3.14], (1, 6, 1)))
-            )
-            for _ in robots
-        ],
+        robot_key=[SimpleNamespace(data=SimpleNamespace(joint_pos_limits=np.tile([-3.14, 3.14], (1, 6, 1)))) for _ in robots],
         control_manager=SimpleNamespace(prev_control=[previous]),
         scene=SimpleNamespace(env_origins=np.array([[1, 2, 3]])),
         process_name=lambda name: name + "_joint_state",
@@ -113,9 +87,7 @@ def _make_native():
         get_end_effector_real_val=lambda robot, **kw: {0: np.array([0.017, 0.017])},
         planner={arm: SimpleNamespace(plan_path=plan) for arm in ("left", "right")},
     )
-    return SimpleNamespace(
-        robot_manager=manager, take_action_cnt=[0], step_lim=10, end_flag=[False]
-    ), plans
+    return SimpleNamespace(robot_manager=manager, take_action_cnt=[0], step_lim=10, end_flag=[False]), plans
 
 
 @pytest.fixture
@@ -130,24 +102,15 @@ class FakeEnv(RoboDojoEnvClient):
         self.done_at = done_at
         self.closed = False
         self.after_step = lambda: None
-        super().__init__(
-            SimpleNamespace(call=self._rpc),
-            expected_meta={},
-            record_vpp2_history=record_vpp2_history,
-        )
+        super().__init__(SimpleNamespace(call=self._rpc), expected_meta={}, record_vpp2_history=record_vpp2_history)
 
     def get_obs(self):
         return {
             "instruction": self.get_task_language(),
             "state": {
                 "frame": self.frame,
-                **{
-                    f"{arm}_ee_pose": [0, 0, 1, 1, 0, 0, 0] for arm in ("left", "right")
-                },
-                **{
-                    key: np.full(size, self.frame, dtype=float)
-                    for key, size in ARX_X5_JOINT_FIELDS.items()
-                },
+                **{f"{arm}_ee_pose": [0, 0, 1, 1, 0, 0, 0] for arm in ("left", "right")},
+                **{key: np.full(size, self.frame, dtype=float) for key, size in arx_x5_joint_fields.items()},
             },
             "vision": {
                 name: {
@@ -195,10 +158,7 @@ class FakeEnv(RoboDojoEnvClient):
         return self.get_obs()
 
     def get_motion_state(self):
-        return {
-            **{f"{arm}_gripper": 0.5 for arm in ("left", "right")},
-            **{f"{arm}_eef_pose": [0, 0, 1, 1, 0, 0, 0] for arm in ("left", "right")},
-        }
+        return {**{f"{arm}_gripper": 0.5 for arm in ("left", "right")}, **{f"{arm}_eef_pose": [0, 0, 1, 1, 0, 0, 0] for arm in ("left", "right")}}
 
     def plan_arm_path(self, arm, target):
         return {"status": "Failure", "position": []}
@@ -216,19 +176,15 @@ class FakeEnv(RoboDojoEnvClient):
             self.closed = True
             return None
         if method == "env.step":
-            return self._native_step(
-                kwargs["flat_action"], expected_step=kwargs.get("expected_step")
-            )
+            return self._native_step(kwargs["flat_action"], expected_step=kwargs.get("expected_step"))
         if method == "env.step_joint_update":
-            obs, _, _, info = self._native_step(
-                {}, expected_step=kwargs.get("expected_step")
-            )
-            return {**info, "episode_status": info["status"], "observation": obs}
+            observation, _, _, info = self._native_step({}, expected_step=kwargs.get("expected_step"))
+            return {**info, "episode_status": info["status"], "observation": observation}
         raise AssertionError(method)
 
 
 class EpisodePolicy:
-    """Fixed eight-action chunks; counts in direct execution tests use this fixture."""
+    """固定返回八步动作块，用于直接执行计数测试。"""
 
     def __init__(self):
         self.events = []
@@ -273,21 +229,16 @@ class VPP2Policy:
 
 @pytest.fixture
 def policy_runtime():
-    from robots.robodojo.primitives import RoboDojoPrimitives
+    from environments.simulation.robodojo.planner_tools.robot_action_primitives import RoboDojoPrimitives
 
     instances = []
 
     def build(backend, limit=100, done_at=None, check_cancelled=lambda: None):
-        env = FakeEnv(limit, done_at, record_vpp2_history=backend == "vpp2")
-        policy = VPP2Policy(env) if backend == "vpp2" else EpisodePolicy()
-        primitive = RoboDojoPrimitives(
-            env=env,
-            vla_client=policy,
-            vla_backend=backend,
-            check_cancelled=check_cancelled,
-        )
+        environment = FakeEnv(limit, done_at, record_vpp2_history=backend == "vpp2")
+        policy = VPP2Policy(environment) if backend == "vpp2" else EpisodePolicy()
+        primitive = RoboDojoPrimitives(env=environment, vla_client=policy, vla_backend=backend, check_cancelled=check_cancelled)
         instances.append(primitive)
-        return env, policy, primitive
+        return environment, policy, primitive
 
     yield build
     for primitive in instances:
@@ -296,31 +247,26 @@ def policy_runtime():
 
 @pytest.fixture
 def policy_toolkit(monkeypatch, tmp_path):
-    from robots.robodojo.toolkit import RoboDojoToolkit
-    from rpent.dashboard.events import NullDashboardEventSink
-    from rpent.memory import MemoryManager
-    from rpent.utils import logging
+    from environments.simulation.robodojo.planner_tools.planner_tool_registration import RoboDojoToolkit
+    from harnessvla.dashboard.dashboard_events import NullDashboardEventSink
+    from harnessvla.memory import MemoryManager
+    from harnessvla.utils import run_logging as logging
 
     monkeypatch.setattr(logging, "_output_dir", tmp_path)
     instances = []
 
     def build(backend, limit=100, done_at=None, mode="evaluation", **kwargs):
-        env = FakeEnv(limit, done_at, record_vpp2_history=backend == "vpp2")
-        policy = VPP2Policy(env) if backend == "vpp2" else EpisodePolicy()
-        kit = RoboDojoToolkit(
-            primitives_kwargs={
-                "env": env,
-                "vla_client": policy,
-                "vla_backend": backend,
-                **kwargs,
-            },
+        environment = FakeEnv(limit, done_at, record_vpp2_history=backend == "vpp2")
+        policy = VPP2Policy(environment) if backend == "vpp2" else EpisodePolicy()
+        toolkit = RoboDojoToolkit(
+            primitives_kwargs={"env": environment, "vla_client": policy, "vla_backend": backend, **kwargs},
             dashboard_events=NullDashboardEventSink(),
             memory=MemoryManager(tmp_path / "memory"),
             state_output_dir=tmp_path / str(len(instances)),
             mode=mode,
         )
-        instances.append(kit)
-        return env, policy, kit
+        instances.append(toolkit)
+        return environment, policy, toolkit
 
     yield build
     for kit in instances:
@@ -339,19 +285,12 @@ def boundary(make_agent, agent_module, monkeypatch, make_native, fake_env):
     applied = []
     instruction = ["Move the object."]
     agent = make_agent(native)
-    agent.get_status = lambda: {
-        "step": native.take_action_cnt[0],
-        "step_limit": native.step_lim,
-        "success": False,
-    }
+    agent.get_status = lambda: {"step": native.take_action_cnt[0], "step_limit": native.step_lim, "success": False}
     agent.get_task_language = lambda: instruction[0]
     agent.get_native_obs = lambda *, capture=True: {
         **observation(native.take_action_cnt[0]),
         "instruction": instruction[0],
-        "state": {
-            **observation(native.take_action_cnt[0])["state"],
-            "counter": native.take_action_cnt[0],
-        },
+        "state": {**observation(native.take_action_cnt[0])["state"], "counter": native.take_action_cnt[0]},
     }
     monkeypatch.setattr(agent_module, "_reward_details", lambda *a: {})
 
@@ -374,15 +313,8 @@ def boundary(make_agent, agent_module, monkeypatch, make_native, fake_env):
         calls.append(method)
         return facade._rpc[method](*args, **(kwargs or {}))
 
-    rpc = SimpleNamespace(call=call)
-    client = RoboDojoEnvClient(rpc, expected_meta={})
+    rpc_client = SimpleNamespace(call=call)
+    robo_dojo_env_client = RoboDojoEnvClient(rpc_client, expected_meta={})
     return SimpleNamespace(
-        env=client,
-        native=native,
-        agent=agent,
-        facade=facade,
-        rpc=rpc,
-        calls=calls,
-        applied=applied,
-        instruction=instruction,
+        env=robo_dojo_env_client, native=native, agent=agent, facade=facade, rpc=rpc_client, calls=calls, applied=applied, instruction=instruction
     )

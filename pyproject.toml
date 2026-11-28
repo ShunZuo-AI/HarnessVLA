@@ -3,7 +3,7 @@ requires = ["setuptools", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "rpent"
+name = "harnessvla"
 version = "0.1.0"
 authors = [{ name = "RPent Contributors" }]
 description = "Embodied agent framework for coordinating high-level reasoning and robot skills"
@@ -62,16 +62,11 @@ dependencies = [
 ]
 
 [project.scripts]
-rpent = "rpent.cli.main:main"
-rpent-memory = "rpent.cli.memory:main"
-rpent-check-llm = "rpent.cli.check_llm:main"
-rpent-flywheel = "rpent.flywheel.cli:main"
-
-[project.urls]
-Homepage = "https://github.com/RLinf/RPent"
-Repository = "https://github.com/RLinf/RPent"
-Documentation = "https://rpent.readthedocs.io/en/latest/"
-"Bug Report" = "https://github.com/RLinf/RPent/issues"
+hvla = "harnessvla.cli.run_planner_session:main"
+harnessvla = "harnessvla.cli.run_planner_session:main"
+harnessvla-memory = "harnessvla.cli.manage_task_memory:main"
+harnessvla-check-llm = "harnessvla.cli.check_llm:main"
+harnessvla-flywheel = "harnessvla.flywheel.trajectory_export_commands:main"
 
 [project.optional-dependencies]
 test = [
@@ -103,26 +98,26 @@ molmo = [
     "pillow>=10",
 ]
 libero = [
-    "rpent[rlinf,sam3]",
+    "harnessvla[rlinf,sam3]",
     "rpent-openpi @ git+https://github.com/RLinf/openpi.git@rpent",
     "rpent-libero @ git+https://github.com/RLinf/LIBERO.git@rpent",
     # MuJoCo 3.4+ changes LIBERO settling, misplacing objects and reducing task success; see https://github.com/RLinf/RLinf/issues/1460.
     "mujoco==3.3.0",
 ]
 libero-pro = [
-    "rpent[libero]",
+    "harnessvla[libero]",
     "rpent-liberopro @ git+https://github.com/RLinf/LIBERO-PRO.git@rpent",
 ]
 libero-plus = [
     # LIBERO-plus requires robosuite<1.5, so it cannot inherit the standard LIBERO extra.
-    "rpent[rlinf,sam3]",
+    "harnessvla[rlinf,sam3]",
     "rpent-openpi @ git+https://github.com/RLinf/openpi.git@rpent",
     "rlinf-liberoplus",
     "mujoco==3.3.0",
     "h5py",
 ]
 franka = [
-    "rpent[rlinf]",
+    "harnessvla[rlinf]",
     # Keep this list aligned with requirements/embodied/envs/franka.txt at the
     # RLinf revision pinned by the rlinf extra.
     "pyyaml",
@@ -151,7 +146,7 @@ franka = [
     "pillow>=10",
 ]
 robocasa = [
-    "rpent[rlinf]",
+    "harnessvla[rlinf]",
     "rpent-robocasa365 @ git+https://github.com/RLinf/robocasa.git@rpent",
     "rlinf-rldx @ git+https://github.com/RLinf/RLDX-1.git@rpent",
     "robosuite @ git+https://github.com/RLinf/robosuite.git@rpent",
@@ -172,14 +167,14 @@ yam = [
     "imageio-ffmpeg",
 ]
 robotwin = [
-    "rpent[rlinf]",
+    "harnessvla[rlinf]",
     "rlinf-robotwin-runtime==0.1.3",
     "rlinf-lingbotvla==0.1.3",
     "nvidia-curobo @ git+https://github.com/NVlabs/curobo.git@v0.7.8",
 ]
 
 robodojo = [
-    "rpent[robodojo-sim,sam3]",
+    "harnessvla[robodojo-sim,sam3]",
     "rpent-openpi @ git+https://github.com/RLinf/openpi.git@rpent",
 ]
 robodojo-sim = [
@@ -191,7 +186,7 @@ robodojo-sim = [
     "pyarrow>=21.0.0,<26.0.0",
 ]
 robolab = [
-    "rpent[rlinf]",
+    "harnessvla[rlinf]",
     "rpent-openpi @ git+https://github.com/RLinf/openpi.git@rpent",
     # OpenPI uses NumPy 1.x. PyArrow 26 requires NumPy 2 at import time.
     "pyarrow<26",
@@ -297,17 +292,22 @@ include-package-data = true
 
 [tool.setuptools.packages.find]
 where = ["."]
-# robots is a top-level package; without it, non-editable installations
+# environments is a top-level package; without it, non-editable installations
 # leave the CLI unable to import any backend. The globs also cover every
-# per-robot subpackage (robots.yam.*, robots.robodojo.*, ...), as well as the
+# per-robot subpackage (environments.real_world.yam.*, environments.simulation.robodojo.*, ...), as well as the
 # shared RGB-D tools.
-include = ["rpent*", "robots", "robots.*", "toolkits", "toolkits.*"]
+include = ["harnessvla*", "environments", "environments.*", "toolkits", "toolkits.*"]
 exclude = ["tests*", "docs*", "examples*", "docker*"]
 
 [tool.setuptools.package-data]
-"robots.robodojo" = ["guides/*.md"]
-"rpent.dashboard" = ["*.html", "static/*.css", "static/*.js"]
-"robots.yam" = ["config/*.yaml", "config/*.json", "guides/*.md"]
+"environments.real_world.franka" = ["robot_connection_and_control/*.yaml"]
+"environments.real_world.dual_franka" = ["robot_connection_and_control/*.yaml"]
+"environments.simulation.robotwin" = ["test_scenes/*.json", "guides/*.md"]
+"environments.simulation.robocasa" = ["robot_tasks/*.json", "guides/*.md"]
+"environments.simulation.libero" = ["guides/*.md"]
+"environments.simulation.robodojo" = ["guides/*.md"]
+"harnessvla.dashboard" = ["*.html", "static/*.css", "static/*.js"]
+"environments.real_world.yam" = ["robot_connection_and_control/*.yaml", "robot_connection_and_control/*.json", "guides/*.md"]
 
 [tool.pytest.ini_options]
 addopts = ["--import-mode=importlib"]
@@ -315,12 +315,13 @@ pythonpath = ["."]
 timeout = 60
 
 [tool.ruff]
-line-length = 88
+preview = true
+line-length = 160
 indent-width = 4
 target-version = "py311"
 
 [tool.ruff.lint]
-isort = {known-first-party = ["rpent"]}
+isort = {known-first-party = ["harnessvla"], split-on-trailing-comma = false, no-lines-before = ["standard-library", "third-party", "first-party", "local-folder"]}
 select = ["C", "E", "F", "I", "W", "CPY001", "RUF013", "UP006", "PERF102", "PLC1802", "PLC0208", "DOC102", "DOC202", "DOC403", "DOC502"]
 ignore = [
     "C901", # "complex-structure"
@@ -340,7 +341,7 @@ convention = "google"
 [tool.ruff.format]
 quote-style = "double"
 indent-style = "space"
-skip-magic-trailing-comma = false
+skip-magic-trailing-comma = true
 line-ending = "auto"
-docstring-code-format = true
+docstring-code-format = false
 docstring-code-line-length = "dynamic"

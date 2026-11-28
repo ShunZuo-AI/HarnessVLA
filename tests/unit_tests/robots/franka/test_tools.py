@@ -1,39 +1,24 @@
 # Copyright 2026 The RPent Authors.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     https://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
-"""Offline Franka primitive and state-capture tests."""
+"""验证机器人向规划器开放的工具。
+
+Offline Franka primitive and state-capture tests."""
 
 from __future__ import annotations
-
 from pathlib import Path
-
 import numpy as np
 import pytest
-
-from robots.franka.perception import back_project, load_calibration_bundle
-from robots.franka.runtime_config import (
-    set_robot_config_path,
-    validate_calibration_sources,
-)
-from robots.franka.tools import (
+from environments.real_world.franka.planner_tools.arm_actions_and_observations import (
     FrankaPrimitives,
     coerce_vec3,
     dump_state,
     view_camera_meta,
     view_env_state,
 )
-from rpent.session import EnvState
+from environments.real_world.franka.robot_connection_and_control.load_robot_settings import set_robot_config_path, validate_calibration_sources
+from environments.real_world.franka.robot_observations.camera_pixels_to_robot_coordinates import back_project, load_calibration_bundle
+from harnessvla.session import EnvState
 
 
 class FakeEnv:
@@ -91,33 +76,28 @@ class FakeModel:
 
 
 def _primitives(env: FakeEnv, *, model=None, check_cancelled=lambda: None):
-    return FrankaPrimitives(
-        env=env,
-        model=model,
-        task_description="default task",
-        check_cancelled=check_cancelled,
-    )
+    return FrankaPrimitives(env=env, model=model, task_description="default task", check_cancelled=check_cancelled)
 
 
 def test_vec3_validation_and_motion_forwarding():
-    env = FakeEnv()
-    primitives = _primitives(env)
+    environment = FakeEnv()
+    primitives = _primitives(environment)
 
     primitives.move_delta([0.01, 0.0, -0.02])
     primitives.rotate_delta([0.0, 0.0, 0.1])
 
-    np.testing.assert_allclose(env.moves[0], [0.01, 0.0, -0.02])
-    np.testing.assert_allclose(env.rotations[0], [0.0, 0.0, 0.1])
+    np.testing.assert_allclose(environment.moves[0], [0.01, 0.0, -0.02])
+    np.testing.assert_allclose(environment.rotations[0], [0.0, 0.0, 0.1])
     with pytest.raises(ValueError, match="exactly 3"):
         coerce_vec3([1.0, 2.0], name="delta")
 
 
 def test_gripper_error_preserves_environment_payload(monkeypatch):
-    env = FakeEnv()
+    environment = FakeEnv()
     payload = {"ok": False, "error": "gripper blocked"}
-    monkeypatch.setattr(env, "set_gripper", lambda **kwargs: payload)
+    monkeypatch.setattr(environment, "set_gripper", lambda **kwargs: payload)
 
-    result = _primitives(env).close_gripper()
+    result = _primitives(environment).close_gripper()
 
     assert result.is_error
     assert result.to_dict() == {"ok": False, "error": "gripper blocked"}
@@ -125,60 +105,38 @@ def test_gripper_error_preserves_environment_payload(monkeypatch):
 
 
 def test_dump_state_saves_canonical_rgbd_artifacts(tmp_path: Path):
-    env = FakeEnv()
-    primitives = _primitives(env)
+    environment = FakeEnv()
+    primitives = _primitives(environment)
     state = EnvState(tmp_path)
 
-    record = dump_state(
-        primitives,
-        state,
-        command={"action": "move_delta"},
-        result={"ok": True},
-        elapsed_s=0.2,
-    )
+    record = dump_state(primitives, state, command={"action": "move_delta"}, result={"ok": True}, elapsed_s=0.2)
 
-    assert record.artifacts == {
-        "camera.png",
-        "camera_depth.npy",
-        "camera_meta.json",
-        "wrist.png",
-        "wrist_depth.npy",
-    }
+    assert record.artifacts == {"camera.png", "camera_depth.npy", "camera_meta.json", "wrist.png", "wrist_depth.npy"}
     output_native = view_env_state(state=state)
-    assert output_native.images == [
-        state.load_bytes("camera.png"),
-        state.load_bytes("wrist.png"),
-    ]
+    assert output_native.images == [state.load_bytes("camera.png"), state.load_bytes("wrist.png")]
     assert view_camera_meta(state=state).data["camera_meta"]["depth_unit"] == "m"
 
 
 def test_vla_grasp_runs_bounded_chunks():
-    env = FakeEnv()
-    primitives = _primitives(env, model=FakeModel())
+    environment = FakeEnv()
+    primitives = _primitives(environment, model=FakeModel())
 
     result_native = primitives.vla_grasp("pick up the cube", max_chunks=3)
     result = result_native.data
 
     assert result["chunks_executed"] == 3
-    assert len(env.chunks) == 3
+    assert len(environment.chunks) == 3
     # Obs is fetched once, then threaded from each chunk_step result.
-    assert env.observation_calls == 1
+    assert environment.observation_calls == 1
 
 
-def test_back_project_reads_rpent_state_artifacts(tmp_path: Path):
+def test_back_project_reads_harnessvla_state_artifacts(tmp_path: Path):
     state = EnvState(tmp_path)
-    with state.record_step(
-        state={"raw_base_state": {"tcp_pose": [0, 0, 0, 0, 0, 0, 1]}}
-    ) as step:
+    with state.record_step(state={"raw_base_state": {"tcp_pose": [0, 0, 0, 0, 0, 0, 1]}}) as step:
         state.save("wrist_depth.npy", np.full((4, 4), 0.5), step=step)
         state.save(
             "camera_meta.json",
-            {
-                "observation_camera_map": {"main": "wrist_cam"},
-                "cameras": {
-                    "wrist_cam": {"intrinsic_K": [[100, 0, 2], [0, 100, 2], [0, 0, 1]]}
-                },
-            },
+            {"observation_camera_map": {"main": "wrist_cam"}, "cameras": {"wrist_cam": {"intrinsic_K": [[100, 0, 2], [0, 100, 2], [0, 0, 1]]}}},
             step=step,
         )
 
@@ -222,9 +180,7 @@ def test_load_calibration_bundle_reads_easy_handeye_yamls(tmp_path: Path):
     assert bundle["wrist"]["eye_on_hand"] is True
     assert bundle["wrist"]["base_frame"] == "fr3_EE"
     # The normalized matrix carries the easy_handeye wrist translation.
-    assert bundle["wrist"]["matrix"][:3, 3] == pytest.approx(
-        [0.06531670324255999, 0.02759950864247399, -0.1809718238822886]
-    )
+    assert bundle["wrist"]["matrix"][:3, 3] == pytest.approx([0.06531670324255999, 0.02759950864247399, -0.1809718238822886])
 
 
 def test_validate_calibration_sources_accepts_configured_yamls(tmp_path: Path):
@@ -245,11 +201,7 @@ def test_validate_calibration_sources_accepts_configured_yamls(tmp_path: Path):
 
 def test_validate_calibration_sources_rejects_missing_yaml(tmp_path: Path):
     config = tmp_path / "robot_config.yaml"
-    config.write_text(
-        "perception:\n"
-        "  calibration:\n"
-        "    external: /nonexistent/fr3_external_apriltag_eye_on_base.yaml\n"
-    )
+    config.write_text("perception:\n  calibration:\n    external: /nonexistent/fr3_external_apriltag_eye_on_base.yaml\n")
     set_robot_config_path(config)
     try:
         with pytest.raises(ValueError, match="easy_handeye"):

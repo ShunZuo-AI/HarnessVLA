@@ -1,37 +1,28 @@
 # Copyright 2026 The RPent Authors.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     https://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
-"""Offline coverage for both Franka Flash adapters."""
+"""验证已记录计划的回放。
+
+Offline coverage for both Franka Flash adapters."""
 
 import argparse
 import importlib
 import json
 from types import SimpleNamespace
-
 import numpy as np
 import pytest
 from PIL import Image
+from environments.real_world.dual_franka.robot_observations import camera_pixels_to_robot_coordinates as dual_arm
+from environments.real_world.franka.recorded_task_replay import recorded_states_and_poses as common
+from environments.real_world.franka.recorded_task_replay.run_replay_plan import authorize_runtime, motion_arguments, prepare, replay
+from environments.real_world.franka.robot_observations import camera_pixels_to_robot_coordinates as single_arm
+from harnessvla.robots.components.molmo_client import MolmoResult
+from harnessvla.robots.discover_robot_environments import get_robot_spec
+from harnessvla.tools import ToolResult
 
-from robots.franka.flash import common
-from robots.franka.flash.replay import (
-    authorize_runtime,
-    motion_arguments,
-    prepare,
-    replay,
-)
-from rpent.robots.components.molmo_client import MolmoResult
-from rpent.tools import ToolResult
+
+def scene_perception(robot):
+    return {"dual_franka": dual_arm, "franka": single_arm}[robot]
 
 
 @pytest.fixture(params=["franka", "dual_franka"])
@@ -40,12 +31,7 @@ def scene(request, tmp_path):
     image = tmp_path / "frame.png"
     Image.new("RGB", (20, 20)).save(image)
     pose = [0.4, 0, 0.3, 0, 0, 0, 1]
-    state_data = {
-        "raw_base_state": {"tcp_pose": pose},
-        "coordinate_frame": "right_base",
-        "left_arm": {"tcp_pose": pose},
-        "right_arm": {"tcp_pose": pose},
-    }
+    state_data = {"raw_base_state": {"tcp_pose": pose}, "coordinate_frame": "right_base", "left_arm": {"tcp_pose": pose}, "right_arm": {"tcp_pose": pose}}
     saved, actions = {}, []
     state = SimpleNamespace(
         get=lambda *a: SimpleNamespace(state=state_data),
@@ -58,85 +44,47 @@ def scene(request, tmp_path):
         "source_step": 1,
         "action": "move_delta",
         "arguments": {"delta_xyz": [0.01, 0, 0]},
-        "anchor": {
-            "camera": "third_person" if robot == "franka" else "base",
-            "phrase": "cup rim",
-        },
+        "anchor": {"camera": "third_person" if robot == "franka" else "base", "phrase": "cup rim"},
         "offset_xyz": [0, 0, 0],
     }
     if robot == "dual_franka":
         entry["arguments"]["arm"] = "right"
-    card = {
-        "version": 1,
-        "robot": robot,
-        "task": f"{robot}_t0",
-        "requirements": {},
-        "human_verdict": "success",
-        "plan": [entry],
-    }
+    card = {"version": 1, "robot": robot, "task": f"{robot}_t0", "requirements": {}, "human_verdict": "success", "plan": [entry]}
     limits = [-1, -1, -1], [1, 1, 1]
-    workspace = dict(
-        zip(
-            ("ee_pose_limit_min", "ee_pose_limit_max"),
-            limits if robot == "franka" else ([limits[0]] * 2, [limits[1]] * 2),
-        )
-    )
+    workspace = dict(zip(("ee_pose_limit_min", "ee_pose_limit_max"), limits if robot == "franka" else ([limits[0]] * 2, [limits[1]] * 2)))
     toolkit = SimpleNamespace(
         state=state,
         raise_if_cancelled=lambda: None,
         refresh_flash_state=lambda: None,
-        execute_tool=lambda name, args: (
-            actions.append((name, args)) or ToolResult(data={"ok": True})
-        ),
+        execute_tool=lambda name, args: actions.append((name, args)) or ToolResult(data={"ok": True}),
     )
     grounder = SimpleNamespace(ground=lambda *a: MolmoResult(True, (10, 10), (20, 20)))
-    return SimpleNamespace(
-        robot=robot,
-        card=card,
-        state=state,
-        workspace=workspace,
-        toolkit=toolkit,
-        grounder=grounder,
-        saved=saved,
-        actions=actions,
-    )
+    return SimpleNamespace(robot=robot, card=card, state=state, workspace=workspace, toolkit=toolkit, grounder=grounder, saved=saved, actions=actions)
 
 
 def projection(monkeypatch, scene, point=None, error=None):
     result = {"point_base": point, "point_xyz": point, "selection_valid": True}
     if error:
         result["error"] = error
-    module = importlib.import_module(f"robots.{scene.robot}.perception")
+    module = scene_perception(scene.robot)
     monkeypatch.setattr(module, "back_project", lambda **kw: ToolResult(data=result))
 
 
 def test_live_point_changes_motion_and_operator_confirms_success(scene, monkeypatch):
     projection(monkeypatch, scene, [0.45, 0, 0.3])
     answers = iter(["start", "success"])
-    outcome = replay(
-        scene.toolkit,
-        scene.card,
-        scene.grounder,
-        scene.workspace,
-        human=lambda *a: next(answers),
-    )
+    outcome = replay(scene.toolkit, scene.card, scene.grounder, scene.workspace, human=lambda *a: next(answers))
     assert outcome["done"] and scene.toolkit._flash_solved
     np.testing.assert_allclose(scene.actions[0][1]["delta_xyz"], [0.05, 0, 0])
     assert scene.saved["flash_outcome.json"]["human_verdict"] == "success"
 
 
-@pytest.mark.parametrize(
-    "failure", ["missing", "depth", "workspace", "distance", "bounds"]
-)
+@pytest.mark.parametrize("failure", ["missing", "depth", "workspace", "distance", "bounds"])
 def test_invalid_grounding_never_moves(scene, monkeypatch, failure):
     projection(
         monkeypatch,
         scene,
-        [2, 0, 0.3]
-        if failure == "workspace"
-        else [0.7, 0, 0.3]
-        if failure == "distance"
-        else [0.45, 0, 0.3],
+        [2, 0, 0.3] if failure == "workspace" else [0.7, 0, 0.3] if failure == "distance" else [0.45, 0, 0.3],
         error="no valid depth near pixel" if failure == "depth" else None,
     )
     if failure == "missing":
@@ -144,69 +92,45 @@ def test_invalid_grounding_never_moves(scene, monkeypatch, failure):
     if failure == "bounds":
         scene.grounder.ground = lambda *a: MolmoResult(True, (100, 100))
     with pytest.raises(ValueError):
-        replay(
-            scene.toolkit,
-            scene.card,
-            scene.grounder,
-            scene.workspace,
-            human=lambda *a: "start",
-        )
+        replay(scene.toolkit, scene.card, scene.grounder, scene.workspace, human=lambda *a: "start")
     assert scene.actions == []
     assert scene.saved["flash_outcome.json"]["status"] == "failure"
 
 
 def test_operator_abort_does_not_execute(scene):
-    outcome = replay(
-        scene.toolkit,
-        scene.card,
-        scene.grounder,
-        scene.workspace,
-        human=lambda *a: "abort",
-    )
+    outcome = replay(scene.toolkit, scene.card, scene.grounder, scene.workspace, human=lambda *a: "abort")
     assert not outcome["done"] and not scene.actions
 
 
 def test_failed_primitive_stops_before_next_action(scene, monkeypatch):
     projection(monkeypatch, scene, [0.45, 0, 0.3])
-    scene.toolkit.execute_tool = lambda *a: ToolResult(
-        data={"error": "controller fault"}
-    )
+    scene.toolkit.execute_tool = lambda *a: ToolResult(data={"error": "controller fault"})
     with pytest.raises(RuntimeError, match="controller fault"):
-        replay(
-            scene.toolkit,
-            scene.card,
-            scene.grounder,
-            scene.workspace,
-            human=lambda *a: "start",
-        )
+        replay(scene.toolkit, scene.card, scene.grounder, scene.workspace, human=lambda *a: "start")
     assert not scene.toolkit._flash_solved
 
 
 def test_card_prepare_checks_fingerprint_before_runtime(scene, monkeypatch, tmp_path):
     path = tmp_path / "plan.json"
     path.write_text(json.dumps(scene.card))
-    module = importlib.import_module("robots.franka.flash.replay")
+    module = importlib.import_module("environments.real_world.franka.recorded_task_replay.run_replay_plan")
     monkeypatch.setattr(module, "fingerprint", lambda: {"robot_config": "changed"})
-    args = argparse.Namespace(
-        planner="flash", flash_plan=path, molmo_endpoint="http://localhost:1", task_id=0
-    )
+    args = argparse.Namespace(planner="flash", flash_plan=path, molmo_endpoint="http://localhost:1", task_id=0)
     with pytest.raises(ValueError, match="configuration or calibration changed"):
         prepare(args, scene.robot)
 
 
 def test_hook_registered_for_both_robots(scene):
-    spec = importlib.import_module(f"robots.{scene.robot}.robot_spec").get_robot_spec()
-    assert callable(spec.run_flash)
-    parser = argparse.ArgumentParser()
-    spec.add_cli_args(parser, False)
-    args = parser.parse_args(
-        ["--flash-plan", "plan.json", "--molmo-endpoint", "http://localhost:1"]
-    )
-    assert args.flash_plan == "plan.json"
+    robot_spec = get_robot_spec(scene.robot)
+    assert callable(robot_spec.run_flash)
+    argument_parser = argparse.ArgumentParser()
+    robot_spec.add_cli_args(argument_parser, False)
+    command_line_options = argument_parser.parse_args(["--flash-plan", "plan.json", "--molmo-endpoint", "http://localhost:1"])
+    assert command_line_options.flash_plan == "plan.json"
 
 
 def test_runtime_confirmation_refusal(monkeypatch):
-    module = importlib.import_module("robots.franka.flash.replay")
+    module = importlib.import_module("environments.real_world.franka.recorded_task_replay.run_replay_plan")
     monkeypatch.setattr(module, "ask_human", lambda *a: "abort")
     with pytest.raises(RuntimeError, match="aborted"):
         authorize_runtime(argparse.Namespace(planner="flash"))
@@ -217,20 +141,10 @@ def test_left_arm_workspace_uses_left_base(scene, monkeypatch):
         pytest.skip("left-base conversion only applies to dual Franka")
     projection(monkeypatch, scene, [0.45, 0, 0.3])
     scene.card["plan"][0]["arguments"]["arm"] = "left"
-    module = importlib.import_module("robots.dual_franka.perception")
-    monkeypatch.setattr(
-        module,
-        "transform_point_between_base_frames",
-        lambda *a, **kw: np.array([2, 0, 0]),
-    )
+    module = importlib.import_module("environments.real_world.dual_franka.robot_observations.camera_pixels_to_robot_coordinates")
+    monkeypatch.setattr(module, "transform_point_between_base_frames", lambda *a, **kw: np.array([2, 0, 0]))
     with pytest.raises(ValueError, match="workspace"):
-        motion_arguments(
-            scene.card["plan"][0],
-            robot=scene.robot,
-            state=scene.state,
-            molmo=scene.grounder,
-            workspace=scene.workspace,
-        )
+        motion_arguments(scene.card["plan"][0], robot=scene.robot, state=scene.state, molmo=scene.grounder, workspace=scene.workspace)
 
 
 def test_fingerprint_includes_calibration_content(tmp_path, monkeypatch):
@@ -238,31 +152,22 @@ def test_fingerprint_includes_calibration_content(tmp_path, monkeypatch):
     config.write_text("robot")
     calibration.write_text("first")
     monkeypatch.setattr(common, "get_robot_config_path", lambda: config)
-    monkeypatch.setattr(
-        common,
-        "get_perception_calibration_mapping",
-        lambda: {"external": str(calibration)},
-    )
+    monkeypatch.setattr(common, "get_perception_calibration_mapping", lambda: {"external": str(calibration)})
     first = common.fingerprint()
     calibration.write_text("second")
     assert first != common.fingerprint()
 
 
 def test_generate_from_reviewed_recording(scene, tmp_path, monkeypatch):
-    from robots.franka.flash.generate import generate
+    from environments.real_world.franka.recorded_task_replay.build_replay_plan import generate
 
-    module = importlib.import_module("robots.franka.flash.generate")
+    module = importlib.import_module("environments.real_world.franka.recorded_task_replay.build_replay_plan")
     monkeypatch.setattr(module, "fingerprint", lambda: {})
     monkeypatch.setattr(module, "localize", lambda *a, **kw: np.array([0.4, 0, 0.3]))
     state = scene.state.get().state
     steps = [
         {"step_idx": 0, "state": state},
-        {
-            "step_idx": 1,
-            "state": state,
-            "command": {"action": "move_delta", **scene.card["plan"][0]["arguments"]},
-            "result": {"ok": True},
-        },
+        {"step_idx": 1, "state": state, "command": {"action": "move_delta", **scene.card["plan"][0]["arguments"]}, "result": {"ok": True}},
     ]
     (tmp_path / "recording_fingerprint.json").write_text("{}")
     (tmp_path / "states.json").write_text(json.dumps({"steps": steps}))
@@ -276,23 +181,16 @@ def test_generate_from_reviewed_recording(scene, tmp_path, monkeypatch):
     )
     np.testing.assert_allclose(card["plan"][0]["offset_xyz"], [0, 0, 0])
     with pytest.raises(ValueError, match="human-confirmed"):
-        generate(
-            tmp_path,
-            {},
-            robot=scene.robot,
-            task=scene.card["task"],
-            molmo=scene.grounder,
-            human_verdict="failure",
-        )
+        generate(tmp_path, {}, robot=scene.robot, task=scene.card["task"], molmo=scene.grounder, human_verdict="failure")
 
 
 @pytest.mark.parametrize("failure_kind", ["depth", "rpc", "missing"])
 def test_agent_fallback_is_shared_by_both_robots(scene, monkeypatch, failure_kind):
-    from robots.franka.flash.grounding import localize_with_fallback
+    from environments.real_world.franka.recorded_task_replay.locate_replay_targets import localize_with_fallback
 
     calls = []
     projection(monkeypatch, scene, [0.45, 0, 0.3])
-    module = importlib.import_module(f"robots.{scene.robot}.perception")
+    module = scene_perception(scene.robot)
     monkeypatch.setattr(
         module,
         "back_project",
@@ -300,11 +198,7 @@ def test_agent_fallback_is_shared_by_both_robots(scene, monkeypatch, failure_kin
             data=(
                 {"error": "no valid depth near pixel"}
                 if kw["col"] == 1
-                else {
-                    "point_base": [0.45, 0, 0.3],
-                    "point_xyz": [0.45, 0, 0.3],
-                    "selection_valid": True,
-                }
+                else {"point_base": [0.45, 0, 0.3], "point_xyz": [0.45, 0, 0.3], "selection_valid": True}
             )
         ),
     )
@@ -330,12 +224,7 @@ def test_agent_fallback_is_shared_by_both_robots(scene, monkeypatch, failure_kin
     scene.toolkit.refresh_flash_state = lambda: calls.append("refresh")
     for _ in range(2):
         point = localize_with_fallback(
-            scene.toolkit,
-            scene.robot,
-            scene.card["plan"][0]["anchor"],
-            scene.grounder,
-            arm="right" if scene.robot == "dual_franka" else None,
-            agent=fallback,
+            scene.toolkit, scene.robot, scene.card["plan"][0]["anchor"], scene.grounder, arm="right" if scene.robot == "dual_franka" else None, agent=fallback
         )
         np.testing.assert_allclose(point, [0.45, 0, 0.3])
     assert calls == ["molmo", "refresh", "agent", "molmo"]
@@ -344,23 +233,11 @@ def test_agent_fallback_is_shared_by_both_robots(scene, monkeypatch, failure_kin
 def test_agent_failure_never_moves(scene, monkeypatch):
     projection(monkeypatch, scene, error="no valid depth near pixel")
     calls = []
-    fallback = SimpleNamespace(
-        ground=lambda *a: calls.append("agent") or MolmoResult(True, (10, 10))
-    )
+    fallback = SimpleNamespace(ground=lambda *a: calls.append("agent") or MolmoResult(True, (10, 10)))
     with pytest.raises(ValueError, match="depth"):
-        replay(
-            scene.toolkit,
-            scene.card,
-            scene.grounder,
-            scene.workspace,
-            human=lambda *a: "start",
-            grounding_agent=fallback,
-        )
+        replay(scene.toolkit, scene.card, scene.grounder, scene.workspace, human=lambda *a: "start", grounding_agent=fallback)
     assert calls == ["agent"] and scene.actions == []
-    assert [e["provider"] for e in scene.saved["flash_grounding.json"]["attempts"]] == [
-        "molmo",
-        "agent",
-    ]
+    assert [e["provider"] for e in scene.saved["flash_grounding.json"]["attempts"]] == ["molmo", "agent"]
 
 
 def test_agent_success_reaches_motion(scene, monkeypatch):
@@ -368,19 +245,12 @@ def test_agent_success_reaches_motion(scene, monkeypatch):
     scene.grounder.ground = lambda *a: MolmoResult(False, None)
     fallback = SimpleNamespace(ground=lambda *a: MolmoResult(True, (10, 10)))
     answers = iter(["start", "success"])
-    outcome = replay(
-        scene.toolkit,
-        scene.card,
-        scene.grounder,
-        scene.workspace,
-        human=lambda *a: next(answers),
-        grounding_agent=fallback,
-    )
+    outcome = replay(scene.toolkit, scene.card, scene.grounder, scene.workspace, human=lambda *a: next(answers), grounding_agent=fallback)
     assert outcome["done"] and len(scene.actions) == 1
 
 
 def test_cancellation_does_not_trigger_agent(scene):
-    from rpent.tools.toolkit import ToolCancelled
+    from harnessvla.tools.schedule_planner_tools import ToolCancelled
 
     def cancelled(*args):
         raise ToolCancelled("operator cancelled")
@@ -389,14 +259,7 @@ def test_cancellation_does_not_trigger_agent(scene):
     calls = []
     fallback = SimpleNamespace(ground=lambda *a: calls.append("agent"))
     with pytest.raises(ToolCancelled):
-        replay(
-            scene.toolkit,
-            scene.card,
-            scene.grounder,
-            scene.workspace,
-            human=lambda *a: "start",
-            grounding_agent=fallback,
-        )
+        replay(scene.toolkit, scene.card, scene.grounder, scene.workspace, human=lambda *a: "start", grounding_agent=fallback)
     assert not calls and not scene.actions
 
 
@@ -404,7 +267,7 @@ def test_cancellation_does_not_trigger_agent(scene):
 def test_dual_projection_exception_fallback(scene, monkeypatch, failure):
     if scene.robot != "dual_franka":
         pytest.skip("dual-Franka depth exception contract")
-    from robots.dual_franka import perception
+    from environments.real_world.dual_franka.robot_observations import camera_pixels_to_robot_coordinates as perception
 
     calls = []
 
@@ -417,15 +280,11 @@ def test_dual_projection_exception_fallback(scene, monkeypatch, failure):
         return ToolResult(data={"point_xyz": [0.45, 0, 0.3], "selection_valid": True})
 
     monkeypatch.setattr(perception, "back_project", project)
-    fallback = SimpleNamespace(
-        ground=lambda *a: calls.append("agent") or MolmoResult(True, (10, 10))
-    )
+    fallback = SimpleNamespace(ground=lambda *a: calls.append("agent") or MolmoResult(True, (10, 10)))
     answers = iter(["start", "success"])
     kwargs = {"human": lambda *a: next(answers), "grounding_agent": fallback}
     if failure == "once":
-        assert replay(
-            scene.toolkit, scene.card, scene.grounder, scene.workspace, **kwargs
-        )["done"]
+        assert replay(scene.toolkit, scene.card, scene.grounder, scene.workspace, **kwargs)["done"]
         assert "agent" in calls and len(scene.actions) == 1
     else:
         with pytest.raises(ValueError, match="depth|calibration"):
@@ -435,41 +294,25 @@ def test_dual_projection_exception_fallback(scene, monkeypatch, failure):
 
 
 @pytest.mark.parametrize("provenance", [None, {"robot_config": "old"}])
-def test_generation_rejects_missing_or_changed_calibration_before_grounding(
-    scene, tmp_path, monkeypatch, provenance
-):
-    from robots.franka.flash.generate import generate
+def test_generation_rejects_missing_or_changed_calibration_before_grounding(scene, tmp_path, monkeypatch, provenance):
+    from environments.real_world.franka.recorded_task_replay.build_replay_plan import generate
 
-    module = importlib.import_module("robots.franka.flash.generate")
+    module = importlib.import_module("environments.real_world.franka.recorded_task_replay.build_replay_plan")
     monkeypatch.setattr(module, "fingerprint", lambda: {"robot_config": "new"})
     if provenance is not None:
         (tmp_path / "recording_fingerprint.json").write_text(json.dumps(provenance))
     with pytest.raises(ValueError, match="provenance|changed since recording"):
-        generate(
-            tmp_path,
-            {},
-            robot=scene.robot,
-            task=scene.card["task"],
-            molmo=scene.grounder,
-            human_verdict="success",
-        )
+        generate(tmp_path, {}, robot=scene.robot, task=scene.card["task"], molmo=scene.grounder, human_verdict="success")
 
 
 @pytest.mark.parametrize("second_reset", [False, True])
-def test_generation_filters_workflow_records_but_rejects_multiple_attempts(
-    scene, tmp_path, monkeypatch, second_reset
-):
-    from robots.franka.flash.generate import generate
+def test_generation_filters_workflow_records_but_rejects_multiple_attempts(scene, tmp_path, monkeypatch, second_reset):
+    from environments.real_world.franka.recorded_task_replay.build_replay_plan import generate
 
-    module = importlib.import_module("robots.franka.flash.generate")
+    module = importlib.import_module("environments.real_world.franka.recorded_task_replay.build_replay_plan")
     monkeypatch.setattr(module, "fingerprint", lambda: {})
     reset = {"scene_reset_confirmed": True, "robot_reset": {"ok": True}}
-    actions = [
-        ("request_scene_reset", reset),
-        ("open_gripper", {"ok": True}),
-        ("observe_for_verdict", {}),
-        ("request_operator_verdict", {"status": "success"}),
-    ]
+    actions = [("request_scene_reset", reset), ("open_gripper", {"ok": True}), ("observe_for_verdict", {}), ("request_operator_verdict", {"status": "success"})]
     if second_reset:
         actions.append(("request_scene_reset", reset))
     state = scene.state.get().state
@@ -478,17 +321,10 @@ def test_generation_filters_workflow_records_but_rejects_multiple_attempts(
         command = {"action": action}
         if action == "open_gripper" and scene.robot == "dual_franka":
             command["arm"] = "right"
-        steps.append(
-            {"step_idx": index, "state": state, "command": command, "result": result}
-        )
+        steps.append({"step_idx": index, "state": state, "command": command, "result": result})
     (tmp_path / "recording_fingerprint.json").write_text("{}")
     (tmp_path / "states.json").write_text(json.dumps({"steps": steps}))
-    kwargs = {
-        "robot": scene.robot,
-        "task": scene.card["task"],
-        "molmo": scene.grounder,
-        "human_verdict": "success",
-    }
+    kwargs = {"robot": scene.robot, "task": scene.card["task"], "molmo": scene.grounder, "human_verdict": "success"}
     if second_reset:
         with pytest.raises(ValueError, match="multiple attempts"):
             generate(tmp_path, {}, **kwargs)

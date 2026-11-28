@@ -1,18 +1,18 @@
 # Copyright 2026 The RPent Authors.
-# Licensed under the Apache License, Version 2.0.
+# SPDX-License-Identifier: Apache-2.0
+
+"""为本目录的测试提供 env、receipt、client 等夹具。"""
 
 import json
 import time
 from types import SimpleNamespace
-
 import numpy as np
 import pytest
-
-from robots.yam.contracts import env_runtime_contract
-from robots.yam.env_client import YamEnvClient
-from robots.yam.env_server import YamEnvFacade
-from robots.yam.operator_control import write_receipt
-from robots.yam.rlinf_env import YamAgentEnv
+from environments.real_world.yam.manual_control.operator_control import write_receipt
+from environments.real_world.yam.robot_connection_and_control.arm_control_environment import YamAgentEnv
+from environments.real_world.yam.robot_connection_and_control.robot_action_and_state_formats import env_runtime_contract
+from environments.real_world.yam.robot_connection_and_control.robot_command_client import YamEnvClient
+from environments.real_world.yam.robot_connection_and_control.robot_command_server import YamEnvFacade
 
 
 class Runtime:
@@ -34,19 +34,13 @@ class Runtime:
         return self.target.copy()
 
     def read_state(self):
-        return SimpleNamespace(
-            as_vector=lambda: self.qpos.copy(),
-            left=SimpleNamespace(timestamp_s=10.0),
-            right=SimpleNamespace(timestamp_s=11.0),
-        )
+        return SimpleNamespace(as_vector=lambda: self.qpos.copy(), left=SimpleNamespace(timestamp_s=10.0), right=SimpleNamespace(timestamp_s=11.0))
 
     def command(self, target):
         self.commands.append(target.copy())
         self.target = target.copy()
         self.qpos = target.copy()
-        return SimpleNamespace(
-            accepted=target.copy(), clipped=False, rejection_reason=None
-        )
+        return SimpleNamespace(accepted=target.copy(), clipped=False, rejection_reason=None)
 
     def close(self):
         self.events.append("close")
@@ -70,10 +64,7 @@ class Cameras:
                         "width": 3,
                         "intrinsic_K": np.eye(3),
                         "cam2world_cv": np.eye(4),
-                        "timestamps": {
-                            "host_before_monotonic_s": now,
-                            "host_after_monotonic_s": now,
-                        },
+                        "timestamps": {"host_before_monotonic_s": now, "host_after_monotonic_s": now},
                     },
                 )
                 for index, name in enumerate(("top", "left", "right"), 1)
@@ -90,22 +81,15 @@ class Kinematics:
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
-    identity = np.eye(4).tolist()
+    identity_matrix = np.eye(4).tolist()
     extrinsics = tmp_path / "extrinsics.json"
     extrinsics.write_text(
-        json.dumps(
-            {
-                "world_frame": "left_base",
-                "top_camera": {
-                    "T_base_to_cam": {
-                        "via_left_arm": identity,
-                        "via_right_arm": identity,
-                    }
-                },
-                "left_wrist": {"T_grasp_to_cam": identity},
-                "right_wrist": {"T_grasp_to_cam": identity},
-            }
-        )
+        json.dumps({
+            "world_frame": "left_base",
+            "top_camera": {"T_base_to_cam": {"via_left_arm": identity_matrix, "via_right_arm": identity_matrix}},
+            "left_wrist": {"T_grasp_to_cam": identity_matrix},
+            "right_wrist": {"T_grasp_to_cam": identity_matrix},
+        })
     )
     value = YamAgentEnv(
         {
@@ -135,12 +119,7 @@ def env(tmp_path, monkeypatch):
 @pytest.fixture
 def receipt(env):
     def write(event, episode_id=None):
-        return write_receipt(
-            env.operator_receipt_path,
-            episode_id=episode_id or env._episode_id,
-            event=event,
-            note="test operator",
-        )
+        return write_receipt(env.operator_receipt_path, episode_id=episode_id or env._episode_id, event=event, note="test operator")
 
     return write
 
@@ -167,9 +146,9 @@ def ready_client(client, receipt):
 
 @pytest.fixture
 def toolkit_factory(client, tmp_path):
-    from robots.yam.toolkit import YamToolkit
-    from rpent.dashboard.events import NullDashboardEventSink
-    from rpent.memory.manager import MemoryManager
+    from environments.real_world.yam.planner_tools.planner_tool_registration import YamToolkit
+    from harnessvla.dashboard.dashboard_events import NullDashboardEventSink
+    from harnessvla.memory.task_memory_manager import MemoryManager
 
     created = []
 

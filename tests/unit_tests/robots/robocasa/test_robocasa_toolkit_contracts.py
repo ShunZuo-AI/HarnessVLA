@@ -1,42 +1,31 @@
 # Copyright 2026 The RPent Authors.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     https://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# SPDX-License-Identifier: Apache-2.0
 
-"""Offline contracts for the RoboCasa toolkit."""
+"""验证工具注册及执行接口。
+
+Offline contracts for the RoboCasa toolkit."""
 
 from __future__ import annotations
-
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
-
 import numpy as np
 import pytest
+from environments.simulation.robocasa import register_robot_environment as robot_spec
+from environments.simulation.robocasa.planner_tools import planner_tool_registration as toolkit
+from harnessvla.dashboard.dashboard_events import NullDashboardEventSink
+from harnessvla.memory import MemoryManager
+from harnessvla.robots import RunConfig
+from harnessvla.session import Payload
+from harnessvla.session.env_capture import CapturingEnvClient, ToolCallCapture
+from harnessvla.tools import Toolkit, ToolResult
+from harnessvla.tools.shared_planner_tools import CommonTools
+from harnessvla.utils import substitute_template_variables as templates
 
-from robots.robocasa import robot_spec, toolkit
-from rpent.dashboard.events import NullDashboardEventSink
-from rpent.memory import MemoryManager
-from rpent.robots import RunConfig
-from rpent.session import Payload
-from rpent.session.env_capture import CapturingEnvClient, ToolCallCapture
-from rpent.tools import Toolkit, ToolResult
-from rpent.tools.common import CommonTools
-from rpent.utils import templates
+common_tools = {"read_text_file", "write_text_file", "list_dir", "finish"}
 
-COMMON_TOOLS = {"read_text_file", "write_text_file", "list_dir", "finish"}
-
-EXPECTED_TOOLS = COMMON_TOOLS | {
+expected_tools = common_tools | {
     "move_to",
     "move_delta",
     "rotate_pitch",
@@ -62,106 +51,59 @@ def _tool_names(robot_toolkit: Toolkit) -> set[str]:
     return {definition.name for definition in robot_toolkit.list_tools()}
 
 
-def _readonly_names(robot_toolkit: Toolkit) -> set[str]:
-    return {
-        definition.name
-        for definition in robot_toolkit.list_tools()
-        if definition.readonly
-    }
+def readonly_names(robot_toolkit: Toolkit) -> set[str]:
+    return {definition.name for definition in robot_toolkit.list_tools() if definition.readonly}
 
 
-def test_toolkit_falls_back_to_memory_root(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    make_corpus,
-) -> None:
+def test_toolkit_falls_back_to_memory_root(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, make_corpus) -> None:
     memory_dir = tmp_path / "robocasa"
     make_corpus(memory_dir)
     (tmp_path / "run").mkdir()
     monkeypatch.setattr(robot_spec, "get_memory_dir", lambda _: memory_dir)
-    monkeypatch.setattr(
-        toolkit,
-        "RoboCasaToolkit",
-        lambda **kwargs: SimpleNamespace(**kwargs),
-    )
-    config = RunConfig(
-        recipe_tag="cell-s0",
-        output_dir=tmp_path / "run",
-        prompt_vars={},
-        task_desc={"task_name": "OpenDrawer"},
-    )
+    monkeypatch.setattr(toolkit, "RoboCasaToolkit", lambda **kwargs: SimpleNamespace(**kwargs))
+    config = RunConfig(recipe_tag="cell-s0", output_dir=tmp_path / "run", prompt_vars={}, task_desc={"task_name": "OpenDrawer"})
 
-    robot_toolkit = robot_spec.get_toolkit(
-        runtime_kwargs={},
-        dashboard_events=NullDashboardEventSink(),
-        config=config,
-    )
+    robot_toolkit = robot_spec.get_toolkit(runtime_kwargs={}, dashboard_events=NullDashboardEventSink(), config=config)
 
     assert robot_toolkit.memory.root == memory_dir.resolve()
 
 
 @pytest.mark.parametrize("mode", ["evaluation", "exploration"])
 def test_toolkit_constructs_and_classifies_tools_with_a_fake(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    fake_single_arm_primitives: type[Any],
-    mode: str,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fake_single_arm_primitives: type[Any], mode: str
 ) -> None:
     monkeypatch.delenv("RLDX_MAX_CHUNKS", raising=False)
     monkeypatch.delenv("RLDX_SETTLE_PATIENCE", raising=False)
-    import robots.robocasa.primitives as primitives_module
+    import environments.simulation.robocasa.planner_tools.robot_action_primitives as primitives_module
 
-    fake_single_arm_primitives = fake_single_arm_primitives.for_robot(
-        primitives_module.RoboCasaPrimitives
-    )
+    fake_single_arm_primitives = fake_single_arm_primitives.for_robot(primitives_module.RoboCasaPrimitives)
     dumped: list[Any] = []
-    monkeypatch.setattr(
-        templates, "default_variables", lambda: {"output_dir": "/offline/output"}
-    )
-    monkeypatch.setattr(
-        primitives_module,
-        "RoboCasaPrimitives",
-        fake_single_arm_primitives,
-    )
+    monkeypatch.setattr(templates, "default_variables", lambda: {"output_dir": "/offline/output"})
+    monkeypatch.setattr(primitives_module, "RoboCasaPrimitives", fake_single_arm_primitives)
     monkeypatch.setattr(toolkit, "get_output_dir", lambda: tmp_path)
-    monkeypatch.setattr(
-        toolkit.robocasa_tools,
-        "dump_state",
-        lambda primitives, state, log: dumped.append(primitives) or _record(),
-    )
+    monkeypatch.setattr(toolkit.robocasa_tools, "dump_state", lambda primitives, state, log: dumped.append(primitives) or _record())
 
     native_result = ({}, 0.0, False, {})
-    env = SimpleNamespace(
-        last_obs={},
-        step=Mock(return_value=native_result),
-        render_camera=Mock(return_value=np.zeros((4, 4, 3), dtype=np.uint8)),
-    )
-    runtime_kwargs = {"env_client": env, "vla_client": object()}
+    environment = SimpleNamespace(last_obs={}, step=Mock(return_value=native_result), render_camera=Mock(return_value=np.zeros((4, 4, 3), dtype=np.uint8)))
+    runtime_kwargs = {"env_client": environment, "vla_client": object()}
     robot_toolkit = toolkit.RoboCasaToolkit(
-        runtime_kwargs=runtime_kwargs,
-        dashboard_events=NullDashboardEventSink(),
-        memory=MemoryManager(tmp_path / "memory"),
-        mode=mode,
+        runtime_kwargs=runtime_kwargs, dashboard_events=NullDashboardEventSink(), memory=MemoryManager(tmp_path / "memory"), mode=mode
     )
 
-    assert _tool_names(robot_toolkit) == EXPECTED_TOOLS
-    assert _readonly_names(robot_toolkit) == COMMON_TOOLS | {
-        "view_env_state",
-        "back_project_batch",
-        "query_world_map",
-    }
+    assert _tool_names(robot_toolkit) == expected_tools
+    assert readonly_names(robot_toolkit) == common_tools | {"view_env_state", "back_project_batch", "query_world_map"}
     assert dumped == fake_single_arm_primitives.instances
     primitive = fake_single_arm_primitives.instances[0]
     assert primitive.reset_calls == (1 if mode == "evaluation" else 0)
     assert primitive.kwargs["allow_reset"] is (mode == "exploration")
-    assert runtime_kwargs["env_client"] is env
+    assert runtime_kwargs["env_client"] is environment
     if mode == "evaluation":
         wrapped = primitive.kwargs["env_client"]
         assert isinstance(wrapped, CapturingEnvClient)
-        assert wrapped.wrapped is env
+        assert wrapped.wrapped is environment
         assert wrapped.state is robot_toolkit.state
     else:
-        assert primitive.kwargs["env_client"] is env
+        assert primitive.kwargs["env_client"] is environment
     assert primitive.recording_started is True
     assert callable(primitive.kwargs["check_cancelled"])
     assert (tmp_path / "success_criteria.md").read_text() == "offline success criteria"
@@ -169,19 +111,15 @@ def test_toolkit_constructs_and_classifies_tools_with_a_fake(
     action = np.zeros(12)
     client = primitive.kwargs["env_client"]
     assert client.step(action) is native_result
-    env.render_camera.assert_not_called()
+    environment.render_camera.assert_not_called()
 
     state = robot_toolkit.state
     state.start_task(instruction="Open drawer", config=Payload("test", {}))
-    tool_id = state.register_tool_call(
-        planner_id=state.register_planner(backend="api"),
-        name="set_gripper",
-        arguments=Payload("json", {}),
-    )
+    tool_id = state.register_tool_call(planner_id=state.register_planner(backend="api"), name="set_gripper", arguments=Payload("json", {}))
     with ToolCallCapture(state, tool_id).bind():
         assert client.step(action) is native_result
-    assert env.step.call_count == 2
-    assert env.render_camera.call_count == (6 if mode == "evaluation" else 0)
+    assert environment.step.call_count == 2
+    assert environment.render_camera.call_count == (6 if mode == "evaluation" else 0)
     assert len(state.action_records()) == (1 if mode == "evaluation" else 0)
 
 
@@ -198,36 +136,22 @@ def test_solved_reads_only_the_final_environment_record() -> None:
 
 @pytest.mark.parametrize("reading", ["none", "partial", "complete"])
 @pytest.mark.parametrize("allow_reset", [False, True])
-def test_optional_reading_preserves_no_reset(
-    tmp_path, monkeypatch, make_corpus, reading, allow_reset
-):
-    from robots.robocasa.memory import RoboCasaMemoryManager, TaskMemory
-    from robots.robocasa.primitives import RoboCasaPrimitives
-    from rpent.session import EnvState
+def test_optional_reading_preserves_no_reset(tmp_path, monkeypatch, make_corpus, reading, allow_reset):
+    from environments.simulation.robocasa.planner_tools.robot_action_primitives import RoboCasaPrimitives
+    from environments.simulation.robocasa.task_memory.prepare_task_memory import RoboCasaMemoryManager, TaskMemory
+    from harnessvla.session import EnvState
 
     root = make_corpus(tmp_path / "robocasa")
     memory = RoboCasaMemoryManager(TaskMemory.load(root, "OpenDrawer"))
     robot_toolkit = toolkit.RoboCasaToolkit.__new__(toolkit.RoboCasaToolkit)
-    Toolkit.__init__(
-        robot_toolkit,
-        dashboard_events=NullDashboardEventSink(),
-        memory=memory,
-        state=EnvState(tmp_path / "run"),
-    )
+    Toolkit.__init__(robot_toolkit, dashboard_events=NullDashboardEventSink(), memory=memory, state=EnvState(tmp_path / "run"))
     resets = []
     primitive = RoboCasaPrimitives.__new__(RoboCasaPrimitives)
     primitive._allow_reset = allow_reset
-    primitive.env = SimpleNamespace(
-        reset=lambda: resets.append("env"),
-        eef_pos=SimpleNamespace(tolist=lambda: [0, 0, 0]),
-    )
+    primitive.env = SimpleNamespace(reset=lambda: resets.append("env"), eef_pos=SimpleNamespace(tolist=lambda: [0, 0, 0]))
     primitive._rldx = SimpleNamespace(reset_session=lambda: resets.append("vla"))
     robot_toolkit.add_tool(primitive.reset)
-    monkeypatch.setattr(
-        robot_toolkit,
-        "get_env_state",
-        lambda **kwargs: ToolResult(data=kwargs["result"]),
-    )
+    monkeypatch.setattr(robot_toolkit, "get_env_state", lambda **kwargs: ToolResult(data=kwargs["result"]))
 
     read = CommonTools(memory=memory).read_text_file
     if reading == "partial":
@@ -251,59 +175,31 @@ def test_exploration_attempt_budget_and_solved_guards():
     records = [SimpleNamespace(extras={"success": False})]
     robot_toolkit._state = SimpleNamespace(latest_record=lambda: records[-1])
     resets = []
-    robot_toolkit._primitives = SimpleNamespace(
-        reset=lambda: resets.append(1) or ToolResult()
-    )
+    robot_toolkit._primitives = SimpleNamespace(reset=lambda: resets.append(1) or ToolResult())
 
     def inner(**kwargs):
         return ToolResult(data=kwargs)
 
-    assert (
-        robot_toolkit._guarded_finish(inner, status="stuck").data["error"]
-        == "finish refused"
-    )
+    assert robot_toolkit._guarded_finish(inner, status="stuck").data["error"] == "finish refused"
     assert robot_toolkit._reset_episode().data["attempt"] == 2
     assert robot_toolkit._reset_episode().data["error"] == "reset refused"
     assert resets == [1]
-    assert robot_toolkit._guarded_finish(inner, status="stuck").data == {
-        "status": "stuck"
-    }
+    assert robot_toolkit._guarded_finish(inner, status="stuck").data == {"status": "stuck"}
     records.append(SimpleNamespace(extras={"success": True}))
     assert robot_toolkit._reset_episode().data["error"] == "reset refused"
-    assert robot_toolkit._guarded_finish(inner, status="success").data == {
-        "status": "success"
-    }
+    assert robot_toolkit._guarded_finish(inner, status="success").data == {"status": "success"}
 
 
 def test_exploration_recipe_exports_only_winning_attempt(tmp_path):
     import json
+    from environments.simulation.robocasa.planner_tools.arm_actions_and_observations import write_recipe_from_states
 
-    from robots.robocasa.tools import write_recipe_from_states
-
-    commands = [
-        ("move_to", {}),
-        ("reset", {}),
-        ("move_delta", {}),
-        ("reset", {"error": "refused"}),
-        ("move_base", {"error": "failed"}),
-        ("finish", {}),
-    ]
+    commands = [("move_to", {}), ("reset", {}), ("move_delta", {}), ("reset", {"error": "refused"}), ("move_base", {"error": "failed"}), ("finish", {})]
     records = [
-        SimpleNamespace(
-            step_idx=index,
-            command={"action": action},
-            result=result,
-            extras={"success": False},
-        )
-        for index, (action, result) in enumerate(commands)
+        SimpleNamespace(step_idx=index, command={"action": action}, result=result, extras={"success": False}) for index, (action, result) in enumerate(commands)
     ]
     state = SimpleNamespace(records=lambda: records)
-    assert (
-        write_recipe_from_states(state, "OpenDrawer_target_s0", output_dir=tmp_path)
-        == ""
-    )
+    assert write_recipe_from_states(state, "OpenDrawer_target_s0", output_dir=tmp_path) == ""
     records[-1].extras["success"] = True
     name = write_recipe_from_states(state, "OpenDrawer_target_s0", output_dir=tmp_path)
-    assert [
-        json.loads(line) for line in (tmp_path / name).read_text().splitlines()
-    ] == [{"action": "move_delta"}]
+    assert [json.loads(line) for line in (tmp_path / name).read_text().splitlines()] == [{"action": "move_delta"}]
