@@ -28,7 +28,7 @@ A mismatch with HarnessVLA conventions, bloated workaround, or dead boilerplate 
 
 ## reuse
 
-- [ ] **Duplication**: reuses existing HarnessVLA and RLinf helpers (`harnessvla/action_models/`, `harnessvla/environment_runtime/manage_robot_services.py`, `harnessvla/utils/rpc/`, `harnessvla/utils/manage_background_processes.py`, `toolkits/`, `tests/e2e_tests/environment_test_helpers.py`, and shared docs guides/partials).
+- [ ] **Duplication**: reuses existing HarnessVLA and RLinf helpers (`harnessvla/policy/`, `harnessvla/environment_runtime/manage_robot_services.py`, `harnessvla/utils/rpc/`, `harnessvla/utils/manage_background_processes.py`, `toolkits/`, `tests/e2e_tests/environment_test_helpers.py`, and shared docs guides/partials).
 - [ ] **Citation**: cite the existing helper as `main:<path>:<line>` when flagging reuse; name the closest comparison when nothing applies.
 
 ## tests, docs, and docs-style

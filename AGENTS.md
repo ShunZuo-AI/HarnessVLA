@@ -48,7 +48,7 @@ Check local links in the README and tutorials, and run the commands that work wi
 
 - `harnessvla/planner/`, `harnessvla/session/`, `harnessvla/planner_prompts/` – planner adapters (`api`, `claude_code`, `codex`, `gemini_cli`, `flash`), execution sessions, observation/step capture, and shared prompt construction.
 - `harnessvla/tools/` and `harnessvla/memory/` – `Toolkit` container, scheduling/cancellation, common/HIL tools, and task memory sync and retrieval.
-- `harnessvla/environment_runtime/` discovers environments and manages their services. `harnessvla/action_models/` runs action prediction. `harnessvla/visual_perception/` handles visual grounding and segmentation.
+- `harnessvla/environment_runtime/` discovers environments and manages their services. `harnessvla/policy/` runs action prediction. `harnessvla/visual_perception/` handles visual grounding and segmentation.
 - `environments/<category>/<robot>/` – concrete robot integrations (`libero`, `robocasa`, `robotwin`, `robodojo`, `robolab`, `efe`, `franka`, `dual_franka`, `yam`), each exposing `get_robot_spec` and `get_toolkit`.
 - `toolkits/` – opt-in RGB-D perception tools (`back_project`, `segment`, experimental `geometry`) over observations that each robot adapts.
 - `harnessvla/cli/`, `harnessvla/dashboard/`, `harnessvla/evaluation/`, `harnessvla/flywheel/`, `harnessvla/utils/` – CLI entry points, interactive Dashboard, run finalization, trajectory data flywheel, and RPC/daemon/logging helpers.
@@ -72,7 +72,7 @@ Plug into an existing contract instead of adding robot- or planner-name branches
 |---|---|
 | Robot / simulator | `environments/<category>/<robot>/` exposing `get_robot_spec()` (`RobotSpec`) and `get_toolkit()` (`Toolkit`) |
 | Planner | `harnessvla/planner/` subclassing `Planner` |
-| Action model (VLA/WAM) | `BaseVLAClient`/`BaseVLAFacade` in `harnessvla/action_models/` |
+| Action model (VLA/WAM) | `BaseVLAClient`/`BaseVLAFacade` in `harnessvla/policy/` |
 | Primitive / tool | `Toolkit.add_tool` in `harnessvla/tools/schedule_planner_tools.py` |
 | RGB-D perception tool | `toolkits/` adapters over robot observations |
 

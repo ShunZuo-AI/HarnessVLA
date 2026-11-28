@@ -9,10 +9,10 @@ from argparse import ArgumentParser
 from types import SimpleNamespace
 import pytest
 from environments.simulation.robotwin import register_robot_environment as robot_spec
-from environments.simulation.robotwin.action_models.wam_client import RoboTwinWAMClient
-from harnessvla.action_models import am_runtime
-from harnessvla.action_models.uniwam.adapter import make_adapter
+from environments.simulation.robotwin.policy.wam_client import RoboTwinWAMClient
 from harnessvla.dashboard.dashboard_events import NullDashboardEventSink
+from harnessvla.policy import am_runtime
+from harnessvla.policy.uniwam.adapter import make_adapter
 
 
 def arguments(*extra):

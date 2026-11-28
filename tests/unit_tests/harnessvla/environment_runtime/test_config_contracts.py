@@ -13,9 +13,9 @@ import pytest
 from environments.real_world.dual_franka.robot_connection_and_control.load_robot_settings import default_config as DUAL_FRANKA_DEFAULT_CONFIG
 from environments.real_world.franka.robot_connection_and_control.load_robot_settings import default_config as FRANKA_CONFIG
 from environments.real_world.franka.robot_connection_and_control.load_robot_settings import get_robot_config_path, set_robot_config_path
-from harnessvla.action_models import am_runtime
 from harnessvla.environment_runtime import get_robot_spec
 from harnessvla.environment_runtime.discover_robot_environments import resolve_robot
+from harnessvla.policy import am_runtime
 from harnessvla.utils.project_paths_and_devices import get_memory_dir
 
 
@@ -111,7 +111,7 @@ def test_local_vla_gpu_override_reaches_worker(monkeypatch, tmp_path, robot_name
     assert os.environ["CUDA_VISIBLE_DEVICES"] == "inherited"
     assert (str(args.cuda_device) if args.cuda_device is not None else None) == shared_device
     if robot_name == "robodojo":
-        assert "environments.simulation.robodojo.action_models.vpp2_server" in command
+        assert "environments.simulation.robodojo.policy.vpp2_server" in command
     if robot_name != "dual_franka":
         args.seed = 0
         if robot_name == "libero":
@@ -242,7 +242,7 @@ def test_relative_model_python_is_resolved_before_changing_worker_directory(monk
 
 @pytest.mark.parametrize("robot_name,default_backend", [("libero", "pi05"), ("robotwin", "lingbot")])
 def test_am_backend_selects_one_model_category(robot_name, default_backend):
-    from harnessvla.action_models.am_runtime import select_am
+    from harnessvla.policy.am_runtime import select_am
 
     argument_parser = _parser(robot_name, dashboard=True)
     command_line_options = argument_parser.parse_args(["--am-endpoint", "http://localhost:8116"])

@@ -3,7 +3,7 @@
 
 """robotwin 接入，定义该环境原生关节或末端动作的字段布局和约定。"""
 
-from harnessvla.action_models.am_contracts import AMControlSpec
+from harnessvla.policy.am_contracts import AMControlSpec
 
 # Maximum number of executed controller targets retained by the environment client.
 qpos_history_capacity = 16

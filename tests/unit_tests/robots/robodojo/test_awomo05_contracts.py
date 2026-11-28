@@ -9,9 +9,9 @@ import sys
 from types import SimpleNamespace
 import numpy as np
 import pytest
-from environments.simulation.robodojo.action_models import awomo05_server as server
-from environments.simulation.robodojo.action_models.awomo05_client import Awomo05Client
 from environments.simulation.robodojo.planner_tools.robot_action_primitives import RoboDojoPrimitives
+from environments.simulation.robodojo.policy import awomo05_server as server
+from environments.simulation.robodojo.policy.awomo05_client import Awomo05Client
 from environments.simulation.robodojo.robot_connection_and_control.read_environment_state import CAMERAS, arx_x5_joint_fields
 from harnessvla.tools.schedule_planner_tools import ToolCancelled
 

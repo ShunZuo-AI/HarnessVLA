@@ -9,9 +9,9 @@ from copy import deepcopy
 from types import SimpleNamespace
 import numpy as np
 import pytest
-from environments.simulation.robodojo.action_models.awomo05_client import Awomo05Client
-from environments.simulation.robodojo.action_models.vpp2_client import VPP2Client
 from environments.simulation.robodojo.planner_tools.planner_tool_registration import RoboDojoToolkit, capture_robodojo_call
+from environments.simulation.robodojo.policy.awomo05_client import Awomo05Client
+from environments.simulation.robodojo.policy.vpp2_client import VPP2Client
 from environments.simulation.robodojo.register_robot_environment import flywheel_config
 from environments.simulation.robodojo.robot_connection_and_control import robot_command_server as env_server
 from environments.simulation.robodojo.robot_connection_and_control.env_facade import RoboDojoEnvFacade

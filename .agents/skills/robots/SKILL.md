@@ -4,7 +4,7 @@ description: "HarnessVLA robot integrations, packaging extras, and GPU e2e (envi
 paths:
   - environments/**
   - harnessvla/environment_runtime/**
-  - harnessvla/action_models/**
+  - harnessvla/policy/**
   - harnessvla/visual_perception/**
   - pyproject.toml
   - requirements/**
@@ -14,7 +14,7 @@ paths:
 
 # Robots, Packaging, and E2E
 
-Each concrete robot integration lives under `environments/<category>/<robot>/` and plugs into HarnessVLA through `RobotSpec`, `Toolkit`, shared RPC facades (`harnessvla/action_models/`), and shared daemon helpers (`harnessvla/environment_runtime/manage_robot_services.py`). Dependencies live in `pyproject.toml` optional extras (plus `requirements/*-override.txt` when overrides must stay isolated), and GPU suites run through `tests/e2e_tests/run_gpu_suite.sh` and `.github/workflows/embodied-gpu-e2e*.yml`. Concrete code and packaging shapes are in [reference.md](reference.md).
+Each concrete robot integration lives under `environments/<category>/<robot>/` and plugs into HarnessVLA through `RobotSpec`, `Toolkit`, shared RPC facades (`harnessvla/policy/`), and shared daemon helpers (`harnessvla/environment_runtime/manage_robot_services.py`). Dependencies live in `pyproject.toml` optional extras (plus `requirements/*-override.txt` when overrides must stay isolated), and GPU suites run through `tests/e2e_tests/run_gpu_suite.sh` and `.github/workflows/embodied-gpu-e2e*.yml`. Concrete code and packaging shapes are in [reference.md](reference.md).
 
 ## Conventions
 

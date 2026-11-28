@@ -14,7 +14,6 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from environments.simulation.robodojo.planner_prompts.build_planner_prompts import system_prompt, user_prompt
-from harnessvla.action_models.am_runtime import AMConfig, add_am_args, select_am
 from harnessvla.dashboard.dashboard_configuration import DashboardSpec
 from harnessvla.dashboard.dashboard_events import DashboardEventSink
 from harnessvla.environment_runtime.manage_robot_services import stop_owned_daemons, try_spawn_server, try_wait_server
@@ -22,13 +21,14 @@ from harnessvla.environment_runtime.prompt_bundle import PromptBundle
 from harnessvla.environment_runtime.robot_spec import RobotSpec, RunConfig
 from harnessvla.evaluation import RunFinalizationContext, write_json_atomic
 from harnessvla.memory import MemoryManager
+from harnessvla.policy.am_runtime import AMConfig, add_am_args, select_am
 from harnessvla.utils.manage_background_processes import ProcessDaemon, pick_free_port
 from harnessvla.utils.project_paths_and_devices import add_cuda_device_arg, cuda_device_arguments, get_memory_dir, get_repo_root, resolve_cuda_device
 from harnessvla.utils.rpc import make_rpc_client
 from harnessvla.utils.rpc.http_rpc import HttpRpcClient
 
 if TYPE_CHECKING:
-    from harnessvla.action_models.am_client_base import BaseVLAClient
+    from harnessvla.policy.am_client_base import BaseVLAClient
     from harnessvla.utils.rpc import RpcClient
 
 
@@ -397,7 +397,7 @@ def spawn_model_server(args: argparse.Namespace, output_dir: Path, *, rpc_option
     if am.endpoint is not None:
         return None, make_rpc_client(am.endpoint, **rpc_options)
     host, port = "127.0.0.1", pick_free_port()
-    module = "harnessvla.action_models.pi05_vla_server" if am.backend == "pi05" else f"environments.simulation.robodojo.action_models.{am.backend}_server"
+    module = "harnessvla.policy.pi05_vla_server" if am.backend == "pi05" else f"environments.simulation.robodojo.policy.{am.backend}_server"
     model_options = ["--embodiment", "robodojo", "--transport", "socket", *am.model_arguments] if am.backend == "pi05" else []
     daemon = am.spawn_worker(
         ["-u", "-m", module, "--model-path", am.checkpoint, "--host", host, "--port", str(port), "--parent-watch", *model_options],
@@ -415,15 +415,15 @@ def spawn_model_server(args: argparse.Namespace, output_dir: Path, *, rpc_option
 def _policy_client_type(backend: str) -> type[BaseVLAClient]:
     """只加载所选模型的轻量 RPC 客户端，不在主进程加载模型。"""
     if backend == "awomo05":
-        from environments.simulation.robodojo.action_models.awomo05_client import Awomo05Client
+        from environments.simulation.robodojo.policy.awomo05_client import Awomo05Client
 
         return Awomo05Client
     if backend == "vpp2":
-        from environments.simulation.robodojo.action_models.vpp2_client import VPP2Client
+        from environments.simulation.robodojo.policy.vpp2_client import VPP2Client
 
         return VPP2Client
     if backend == "pi05":
-        from environments.simulation.robodojo.action_models.pi05_client import RoboDojoPi05Client
+        from environments.simulation.robodojo.policy.pi05_client import RoboDojoPi05Client
 
         return RoboDojoPi05Client
     raise ValueError(f"unknown RoboDojo VLA backend: {backend}")
@@ -439,9 +439,9 @@ def validate_local_policy_checkpoint(action_model: AMConfig) -> None:
             raise FileNotFoundError(f"Pi0.5 weights missing: {weights_path}")
         return
     if action_model.backend == "awomo05":
-        from environments.simulation.robodojo.action_models.awomo05_server import model_paths
+        from environments.simulation.robodojo.policy.awomo05_server import model_paths
     else:
-        from environments.simulation.robodojo.action_models.vpp2_server import model_paths
+        from environments.simulation.robodojo.policy.vpp2_server import model_paths
 
     model_paths(action_model.checkpoint)
 

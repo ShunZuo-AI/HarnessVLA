@@ -14,19 +14,19 @@ from types import SimpleNamespace
 from typing import Any
 import numpy as np
 import pytest
-from environments.simulation.robocasa.action_models.vla_server import normalize_legacy_processor_geometry
 from environments.simulation.robocasa.planner_prompts.build_planner_prompts import system_prompt
 from environments.simulation.robocasa.planner_tools.planner_tool_registration import capture_robocasa_call
 from environments.simulation.robocasa.planner_tools.robot_action_primitives import RoboCasaPrimitives
+from environments.simulation.robocasa.policy.vla_server import normalize_legacy_processor_geometry
 from environments.simulation.robocasa.robot_connection_and_control.robot_command_client import RoboCasaEnvClient
 from environments.simulation.robocasa.robot_connection_and_control.robot_command_server import RoboCasaEnvFacade, default_cams
-from harnessvla.action_models.action_spec import box_action_spec
 from harnessvla.dashboard.dashboard_events import NullDashboardEventSink
 from harnessvla.environment_runtime.env_facade_base import BaseEnvFacade
 from harnessvla.flywheel.convert_recorded_trajectories import select_vla_segments
 from harnessvla.flywheel.read_trajectory_records import iter_trajectories, read_array
 from harnessvla.memory import MemoryManager
 from harnessvla.planner_prompts.format_prompt_sections import format_prompt
+from harnessvla.policy.action_spec import box_action_spec
 from harnessvla.session import EnvState, Payload
 from harnessvla.session.env_capture import CapturingEnvClient, ToolCallCapture
 from harnessvla.tools import Toolkit, ToolResult, iter_tools
@@ -183,7 +183,7 @@ def test_legacy_rldx_processor_null_geometry_uses_release_defaults(monkeypatch) 
         calls.append((candidate.image_max_area, candidate.image_resize_m))
         return "train-transform", "eval-transform"
 
-    monkeypatch.setattr("environments.simulation.robocasa.action_models.vla_server.build_processor_image_transforms", fake_build)
+    monkeypatch.setattr("environments.simulation.robocasa.policy.vla_server.build_processor_image_transforms", fake_build)
 
     assert normalize_legacy_processor_geometry(processor) is True
     assert processor.image_max_area == 65536
@@ -199,7 +199,7 @@ def test_current_rldx_processor_geometry_is_not_rebuilt(monkeypatch) -> None:
     def unexpected_build(candidate):
         raise AssertionError(f"unexpected transform rebuild for {candidate!r}")
 
-    monkeypatch.setattr("environments.simulation.robocasa.action_models.vla_server.build_processor_image_transforms", unexpected_build)
+    monkeypatch.setattr("environments.simulation.robocasa.policy.vla_server.build_processor_image_transforms", unexpected_build)
 
     assert normalize_legacy_processor_geometry(processor) is False
     assert processor.image_max_area == 131072

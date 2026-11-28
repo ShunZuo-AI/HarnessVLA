@@ -13,7 +13,6 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 from environments.simulation.robolab.planner_prompts.build_planner_prompts import system_prompt, user_prompt
-from harnessvla.action_models.am_runtime import add_am_args, select_am
 from harnessvla.dashboard.dashboard_configuration import DashboardSpec
 from harnessvla.dashboard.dashboard_events import DashboardEventSink
 from harnessvla.environment_runtime.manage_robot_services import try_spawn_server, try_wait_server
@@ -22,6 +21,7 @@ from harnessvla.environment_runtime.robot_spec import RobotSpec, RunConfig
 from harnessvla.evaluation import RunFinalizationContext, write_json_atomic
 from harnessvla.memory import MemoryManager
 from harnessvla.memory.download_robot_memory import cache_robot_memory_dataset
+from harnessvla.policy.am_runtime import add_am_args, select_am
 from harnessvla.utils.manage_background_processes import ProcessDaemon, pick_free_port
 from harnessvla.utils.project_paths_and_devices import add_cuda_device_arg, get_memory_dir, get_repo_root, resolve_cuda_device
 from harnessvla.utils.rpc import make_rpc_client
@@ -214,7 +214,7 @@ def spawn_vla(args: argparse.Namespace, output_dir: Path):
     daemon = am.spawn_worker(
         [
             "-m",
-            "harnessvla.action_models.pi05_vla_server",
+            "harnessvla.policy.pi05_vla_server",
             "--embodiment",
             "robolab",
             "--model-path",
@@ -237,7 +237,7 @@ def initialize_robot_runtime(
     args: argparse.Namespace, output_dir: Path, dashboard_events: DashboardEventSink, components: set[str] | None
 ) -> tuple[list[ProcessDaemon], dict[str, Any]]:
     from environments.simulation.robolab.robot_connection_and_control.robot_command_client import RoboLabEnvClient
-    from harnessvla.action_models.pi05_vla_client import Pi05VLAClient
+    from harnessvla.policy.pi05_vla_client import Pi05VLAClient
 
     selected = ({"env", "vla"} if args.policy_backend == "pi05" else {"env"}) if components is None else set(components)
     if selected - {"env", "vla"}:

@@ -9,10 +9,10 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 import numpy as np
 import pytest
-from harnessvla.action_models.action_spec import box_action_spec
 from harnessvla.cli.run_planner_session import build_argument_parser
 from harnessvla.dashboard.dashboard_events import NullDashboardEventSink
 from harnessvla.environment_runtime.discover_robot_environments import environment_modules
+from harnessvla.policy.action_spec import box_action_spec
 from harnessvla.tools import ToolResult
 from harnessvla.tools.direct_action import direct_action_tool
 from harnessvla.utils import substitute_template_variables as templates

@@ -16,13 +16,13 @@ from typing import TYPE_CHECKING, Any, Literal
 from environments.simulation.robotwin.planner_prompts.build_planner_prompts import system_prompt, user_prompt
 from environments.simulation.robotwin.robot_observations.read_robot_observation import robotwin_cameras
 from environments.simulation.robotwin.task_memory.prepare_task_memory import prepare_memory, validate_options
-from harnessvla.action_models.am_runtime import WAM_BACKENDS, add_am_args, select_am, start_wam_service
 from harnessvla.dashboard.dashboard_configuration import DashboardSpec
 from harnessvla.dashboard.dashboard_events import DashboardEventSink, RuntimeStatusEvent
 from harnessvla.environment_runtime.manage_robot_services import stop_owned_daemons, try_spawn_server, try_wait_server
 from harnessvla.environment_runtime.prompt_bundle import PromptBundle
 from harnessvla.environment_runtime.robot_spec import RobotSpec, RunConfig
 from harnessvla.memory import MemoryManager
+from harnessvla.policy.am_runtime import WAM_BACKENDS, add_am_args, select_am, start_wam_service
 from harnessvla.utils.project_paths_and_devices import add_cuda_device_arg, get_memory_dir, get_repo_root, resolve_cuda_device
 
 if TYPE_CHECKING:
@@ -468,7 +468,7 @@ def initialize_robot_runtime(
         daemon, rpc_client = wam_pending
 
         def connect_wam():
-            from environments.simulation.robotwin.action_models.wam_client import RoboTwinWAMClient
+            from environments.simulation.robotwin.policy.wam_client import RoboTwinWAMClient
 
             try:
                 robo_twin_wamclient = RoboTwinWAMClient(rpc_client)
@@ -546,7 +546,7 @@ def start_policy_server(args: argparse.Namespace, output_dir: Path) -> tuple[Pro
     qwen_path = model_path / model_spec.qwen_base
     daemon = am.spawn_worker(
         [
-            str(get_repo_root() / "environments" / "simulation" / "robotwin" / "action_models" / "vla_server.py"),
+            str(get_repo_root() / "environments" / "simulation" / "robotwin" / "policy" / "vla_server.py"),
             "--model-path",
             str(model_path),
             "--use-length",
@@ -584,7 +584,7 @@ def build_env_runtime_kwargs(args: argparse.Namespace, env_rpc: Any) -> dict[str
 
 
 def build_vla_runtime_kwargs(endpoint: tuple[str, int]) -> dict[str, Any]:
-    from environments.simulation.robotwin.action_models.vla_client import LingBotVLAClient
+    from environments.simulation.robotwin.policy.vla_client import LingBotVLAClient
 
     host, port = endpoint
     model = LingBotVLAClient(host=host, port=port)

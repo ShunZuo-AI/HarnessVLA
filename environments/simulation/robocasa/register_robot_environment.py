@@ -21,13 +21,13 @@ from environments.simulation.robocasa.task_memory.prepare_task_memory import (
     prepare_memory,
     validate_options,
 )
-from harnessvla.action_models.am_runtime import add_am_args, select_am
 from harnessvla.dashboard.dashboard_configuration import DashboardSpec
 from harnessvla.dashboard.dashboard_events import DashboardEventSink
 from harnessvla.environment_runtime.manage_robot_services import try_spawn_server, try_wait_server
 from harnessvla.environment_runtime.prompt_bundle import PromptBundle
 from harnessvla.environment_runtime.robot_spec import RobotSpec, RunConfig
 from harnessvla.memory import MemoryManager
+from harnessvla.policy.am_runtime import add_am_args, select_am
 from harnessvla.utils.manage_background_processes import ProcessDaemon, pick_free_port
 from harnessvla.utils.project_paths_and_devices import add_cuda_device_arg, get_memory_dir, get_repo_root, resolve_cuda_device
 from harnessvla.utils.rpc import make_rpc_client
@@ -326,7 +326,7 @@ def start_policy_server(args: argparse.Namespace, output_dir: Path) -> tuple[Pro
         host, port = "127.0.0.1", pick_free_port()
         daemon = am.spawn_worker(
             [
-                str(get_repo_root() / "environments" / "simulation" / "robocasa" / "action_models" / "vla_server.py"),
+                str(get_repo_root() / "environments" / "simulation" / "robocasa" / "policy" / "vla_server.py"),
                 "--model-path",
                 am.checkpoint,
                 "--transport",
@@ -349,7 +349,7 @@ def initialize_robot_runtime(
 ) -> tuple[list[ProcessDaemon], dict[str, Any]]:
     """启动全部或指定 RoboCasa 运行组件。"""
     select_am(args, "robocasa")
-    from environments.simulation.robocasa.action_models.vla_client import RoboCasaVLAClient
+    from environments.simulation.robocasa.policy.vla_client import RoboCasaVLAClient
     from environments.simulation.robocasa.robot_connection_and_control.robot_command_client import RoboCasaEnvClient
 
     starters = {"env": lambda: start_environment_server(args, output_dir), "vla": lambda: start_policy_server(args, output_dir)}

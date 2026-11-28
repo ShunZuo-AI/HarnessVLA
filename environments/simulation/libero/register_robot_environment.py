@@ -13,13 +13,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from environments.simulation.libero.planner_prompts.build_planner_prompts import system_prompt, user_prompt
 from environments.simulation.libero.robot_tasks.select_task_suite import libero_suite_names, resolve_libero_type
-from harnessvla.action_models.am_runtime import WAM_BACKENDS, AMConfig, add_am_args, select_am, start_wam_service
 from harnessvla.dashboard.dashboard_configuration import DashboardSpec
 from harnessvla.dashboard.dashboard_events import DashboardEventSink
 from harnessvla.environment_runtime.manage_robot_services import try_spawn_server, try_wait_server
 from harnessvla.environment_runtime.prompt_bundle import PromptBundle
 from harnessvla.environment_runtime.robot_spec import RobotSpec, RunConfig
 from harnessvla.memory import MemoryManager
+from harnessvla.policy.am_runtime import WAM_BACKENDS, AMConfig, add_am_args, select_am, start_wam_service
 from harnessvla.utils.manage_background_processes import ProcessDaemon, pick_free_port
 from harnessvla.utils.project_paths_and_devices import add_cuda_device_arg, cuda_device_arguments, get_memory_dir, get_repo_root, resolve_cuda_device
 from harnessvla.utils.rpc import make_rpc_client
@@ -355,7 +355,7 @@ def start_policy_server(args: argparse.Namespace, output_dir: Path) -> tuple[Pro
     daemon = am.spawn_worker(
         [
             "-m",
-            "harnessvla.action_models.pi05_vla_server",
+            "harnessvla.policy.pi05_vla_server",
             "--embodiment",
             "libero",
             "--transport",
@@ -377,7 +377,7 @@ def start_policy_server(args: argparse.Namespace, output_dir: Path) -> tuple[Pro
 def make_model_client(rpc: RpcClient, wam: AMConfig | None) -> Any:
     """绑定平台客户端，动作执行前校验服务契约。"""
     if wam is not None:
-        from environments.simulation.libero.action_models.wam_client import LiberoWAMClient
+        from environments.simulation.libero.policy.wam_client import LiberoWAMClient
 
         try:
             client = LiberoWAMClient(rpc)
@@ -386,7 +386,7 @@ def make_model_client(rpc: RpcClient, wam: AMConfig | None) -> Any:
             rpc.close()
             raise
         return client
-    from harnessvla.action_models.pi05_vla_client import Pi05VLAClient
+    from harnessvla.policy.pi05_vla_client import Pi05VLAClient
 
     return Pi05VLAClient(rpc, embodiment="libero")
 

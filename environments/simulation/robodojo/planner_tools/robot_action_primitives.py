@@ -158,7 +158,7 @@ class RoboDojoPrimitives:
     @tool
     def vpp2_act(self, *, instruction: Annotated[str, Field(min_length=1)], chunks: Annotated[int, Field(ge=1)] = 1) -> ToolResult:
         """Execute a natural-language subtask with VPP2. Each chunk predicts 32 native dual-arm EE targets and executes the first 24, then replans from real feedback. Completion means commands executed, not subtask success. Inspect fresh images afterward."""
-        from environments.simulation.robodojo.action_models.vpp2_client import REPLAN_STEPS
+        from environments.simulation.robodojo.policy.vpp2_client import REPLAN_STEPS
 
         if not isinstance(instruction, str) or not instruction.strip():
             raise ValueError("instruction must be a nonempty subtask string")
@@ -176,7 +176,7 @@ class RoboDojoPrimitives:
     @tool
     def pi05_act(self, *, instruction: Annotated[str, Field(min_length=1)], chunks: Annotated[int, Field(ge=1)] = 1) -> ToolResult:
         """Execute an instruction with Pi0.5. Each chunk predicts 50 absolute dual-arm joint targets and executes the first 10, then replans from fresh observations. Completion means commands executed; inspect images to assess task progress."""
-        from environments.simulation.robodojo.action_models.pi05_client import executed_actions_per_chunk
+        from environments.simulation.robodojo.policy.pi05_client import executed_actions_per_chunk
 
         if not isinstance(instruction, str) or not instruction.strip():
             raise ValueError("instruction must be a nonempty subtask string")
@@ -194,7 +194,7 @@ class RoboDojoPrimitives:
     @tool
     def awomo05_act(self, *, chunks: Annotated[int, Field(ge=1)] = 1) -> ToolResult:
         """Execute the official task instruction with Awomo05. Each chunk executes 8 native dual-arm joint targets with per-step feedback, then replans. Completion means commands executed, not task success. Inspect fresh images afterward."""
-        from environments.simulation.robodojo.action_models.awomo05_client import REPLAN_STEPS
+        from environments.simulation.robodojo.policy.awomo05_client import REPLAN_STEPS
 
         if not self._uses_awomo05:
             raise RuntimeError("Awomo05 is not connected")

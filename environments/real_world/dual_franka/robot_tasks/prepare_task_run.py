@@ -10,8 +10,8 @@ from pathlib import Path
 from environments.real_world.dual_franka.robot_connection_and_control.load_robot_settings import default_config
 from environments.real_world.dual_franka.robot_tasks.dual_arm_task_descriptions import get_dual_franka_task
 from environments.real_world.franka.robot_connection_and_control.load_robot_settings import set_robot_config_path, validate_calibration_sources
-from harnessvla.action_models.am_runtime import select_am
 from harnessvla.environment_runtime.robot_spec import RunConfig
+from harnessvla.policy.am_runtime import select_am
 from harnessvla.utils.project_paths_and_devices import get_memory_dir, get_repo_root
 
 

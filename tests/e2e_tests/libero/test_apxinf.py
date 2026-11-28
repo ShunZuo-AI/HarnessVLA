@@ -11,7 +11,7 @@ from collections.abc import Iterator
 from pathlib import Path
 import numpy as np
 import pytest
-from harnessvla.action_models.pi05_vla_client import Pi05VLAClient
+from harnessvla.policy.pi05_vla_client import Pi05VLAClient
 from harnessvla.utils.manage_background_processes import ProcessDaemon, pick_free_port
 from harnessvla.utils.rpc import make_rpc_client, wait_for_ready
 from tests.e2e_tests.environment_test_helpers import ScriptedToolCall, array_summary, publish_check, require_array, run_scripted_policy_chain
@@ -33,7 +33,7 @@ def apxinf_endpoint(libero_scenario: LiberoScenario) -> Iterator[str]:
     command = [
         os.environ.get("APXINF_PYTHON", sys.executable),
         "-m",
-        "harnessvla.action_models.apxinf_vla_server",
+        "harnessvla.policy.apxinf_vla_server",
         "--embodiment",
         "libero",
         "--model-path",

@@ -23,8 +23,8 @@ from harnessvla.visual_perception.molmo_client import MolmoClient
 from harnessvla.visual_perception.sam3_client import Sam3Client
 
 if TYPE_CHECKING:
-    from environments.simulation.libero.action_models.wam_client import LiberoWAMClient
-    from harnessvla.action_models.am_client_base import BaseVLAClient
+    from environments.simulation.libero.policy.wam_client import LiberoWAMClient
+    from harnessvla.policy.am_client_base import BaseVLAClient
 
 logger = get_logger("libero_tools")
 

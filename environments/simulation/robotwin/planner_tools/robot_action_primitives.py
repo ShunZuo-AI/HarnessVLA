@@ -9,8 +9,8 @@ from contextlib import nullcontext
 from typing import Annotated, Any, Literal
 import numpy as np
 from pydantic import Field
-from environments.simulation.robotwin.action_models.vla_client import LingBotVLAClient
-from environments.simulation.robotwin.action_models.wam_client import RoboTwinWAMClient
+from environments.simulation.robotwin.policy.vla_client import LingBotVLAClient
+from environments.simulation.robotwin.policy.wam_client import RoboTwinWAMClient
 from environments.simulation.robotwin.register_robot_environment import model_spec, robotwin_camera_names
 from environments.simulation.robotwin.robot_connection_and_control.robot_command_client import RoboTwinEnvClient
 from harnessvla.session.env_capture import CapturingEnvClient

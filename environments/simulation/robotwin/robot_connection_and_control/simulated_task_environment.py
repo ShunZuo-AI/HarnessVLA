@@ -9,7 +9,7 @@ from typing import Any, Literal
 import numpy as np
 import torch
 from environments.simulation.robotwin.register_robot_environment import RoboTwinActionType
-from harnessvla.action_models.action_spec import box_action_spec
+from harnessvla.policy.action_spec import box_action_spec
 from harnessvla.robot_runtime import RoboTwinEnv
 
 __all__ = ["RoboTwinAgentEnv"]

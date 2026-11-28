@@ -12,8 +12,8 @@ import types
 from pathlib import Path
 from types import SimpleNamespace
 from environments.simulation.robocasa import register_robot_environment as robot_spec
-from environments.simulation.robocasa.action_models import vla_server
-from harnessvla.action_models import am_runtime
+from environments.simulation.robocasa.policy import vla_server
+from harnessvla.policy import am_runtime
 
 REVISION = "4b9f870d1287e0d38d7eb1445e6d8c60afe66dd7"
 

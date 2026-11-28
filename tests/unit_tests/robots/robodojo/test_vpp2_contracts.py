@@ -9,8 +9,8 @@ import sys
 from types import ModuleType, SimpleNamespace
 import numpy as np
 import pytest
-from environments.simulation.robodojo.action_models.vpp2_client import VPP2Client
 from environments.simulation.robodojo.planner_tools.robot_action_primitives import RoboDojoPrimitives
+from environments.simulation.robodojo.policy.vpp2_client import VPP2Client
 from environments.simulation.robodojo.robot_connection_and_control.robot_command_client import ExecutionSyncError, RoboDojoEnvClient
 from harnessvla.tools.schedule_planner_tools import ToolCancelled
 
@@ -383,7 +383,7 @@ def test_toolkit_registers_policy_and_exports_subtask(connected, tmp_path, monke
 @pytest.fixture
 def facade(monkeypatch):
     torch = pytest.importorskip("torch")
-    from environments.simulation.robodojo.action_models.vpp2_server import VPP2Facade
+    from environments.simulation.robodojo.policy.vpp2_server import VPP2Facade
 
     calls = []
     helpers = ModuleType("vpp2.policy")
@@ -481,7 +481,7 @@ def test_fresh_inspection_restores_analytic_control_without_repairing_history(co
 
 
 def test_vpp2_model_resource_layout(tmp_path):
-    from environments.simulation.robodojo.action_models.vpp2_server import model_paths
+    from environments.simulation.robodojo.policy.vpp2_server import model_paths
 
     for file in (
         "policy/src/vpp2/policy.py",

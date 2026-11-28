@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 from environments.simulation.robodojo import register_robot_environment as robot_spec
 from environments.simulation.robodojo.planner_tools import arm_actions_and_observations as tools
-from harnessvla.action_models import am_runtime
+from harnessvla.policy import am_runtime
 from harnessvla.tools import Tool, iter_tools
 
 runtime_factory_names = {"env": "start_environment_server", "sam3": "start_segmentation_server", "model": "spawn_model_server"}
@@ -240,8 +240,8 @@ def test_env_connection_checks_action_protocol_before_reset(monkeypatch, tmp_pat
 @pytest.mark.parametrize("backend", ["vpp2", "awomo05"])
 @pytest.mark.parametrize("backend_flag", ["--am-backend", "--vla-backend"])
 def test_runtime_connects_selected_backend(monkeypatch, tmp_path, backend, backend_flag):
-    from environments.simulation.robodojo.action_models.awomo05_client import Awomo05Client
-    from environments.simulation.robodojo.action_models.vpp2_client import VPP2Client
+    from environments.simulation.robodojo.policy.awomo05_client import Awomo05Client
+    from environments.simulation.robodojo.policy.vpp2_client import VPP2Client
     from harnessvla.dashboard.dashboard_events import NullDashboardEventSink
 
     rpc_client = object()
@@ -538,7 +538,7 @@ def test_flash_rejected_before_services_start(monkeypatch, tmp_path):
 
 @pytest.fixture
 def runtime_services(monkeypatch):
-    from environments.simulation.robodojo.action_models import vpp2_server
+    from environments.simulation.robodojo.policy import vpp2_server
     from environments.simulation.robodojo.robot_connection_and_control import robot_command_client as env_client
 
     events = []
@@ -572,7 +572,7 @@ def runtime_services(monkeypatch):
         return rpc
 
     monkeypatch.setattr(env_client, "RoboDojoEnvClient", environment)
-    from environments.simulation.robodojo.action_models import awomo05_client
+    from environments.simulation.robodojo.policy import awomo05_client
 
     original = awomo05_client.Awomo05Client
 
@@ -581,7 +581,7 @@ def runtime_services(monkeypatch):
         return original(rpc)
 
     monkeypatch.setattr(awomo05_client, "Awomo05Client", connect)
-    from environments.simulation.robodojo.action_models import vpp2_client
+    from environments.simulation.robodojo.policy import vpp2_client
 
     original_vpp2 = vpp2_client.VPP2Client
 
@@ -741,7 +741,7 @@ def test_model_spawn_owns_process_and_borrows_endpoint(monkeypatch, tmp_path, ba
     options = {"enable_sessions": True} if backend == "awomo05" else {}
     daemon, rpc_client = robot_spec.spawn_model_server(config, tmp_path, rpc_options=options)
     assert daemon and recorded["started"]
-    assert recorded["cmd"][:4] == [sys.executable, "-u", "-m", f"environments.simulation.robodojo.action_models.{backend}_server"]
+    assert recorded["cmd"][:4] == [sys.executable, "-u", "-m", f"environments.simulation.robodojo.policy.{backend}_server"]
     assert "--parent-watch" in recorded["cmd"]
     assert rpc_client == ("socket://127.0.0.1:9205", options)
     assert recorded["cwd"] == str(tmp_path)

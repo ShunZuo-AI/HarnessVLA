@@ -3,7 +3,7 @@
 
 """libero 接入，定义该环境原生关节或末端动作的字段布局和约定。"""
 
-from harnessvla.action_models.am_contracts import AMControlSpec
+from harnessvla.policy.am_contracts import AMControlSpec
 
 # Values use LIBERO's native OSC scaling and gripper convention. Model
 # adapters restore this representation before handing actions to the env.

@@ -9,10 +9,10 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 import numpy as np
 import pytest
-from environments.simulation.libero.action_models.wam_client import LiberoWAMClient, libero_request
-from harnessvla.action_models.am_facade_base import BaseWAMFacade
-from harnessvla.action_models.cosmos_policy.action_model_server import CosmosPolicyFacade
-from harnessvla.action_models.cosmos_policy.adapter import make_adapter
+from environments.simulation.libero.policy.wam_client import LiberoWAMClient, libero_request
+from harnessvla.policy.am_facade_base import BaseWAMFacade
+from harnessvla.policy.cosmos_policy.action_model_server import CosmosPolicyFacade
+from harnessvla.policy.cosmos_policy.adapter import make_adapter
 
 
 @pytest.fixture
