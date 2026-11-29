@@ -19,7 +19,7 @@
   <a href="#tutorials"><img src="assets/readme/tutorials.svg" width="150" alt="Hands-on tutorials"></a>
 </p>
 
-## 🎬 看看机器人如何执行任务
+## 🎬 机器人执行演示
 
 <p align="center">
   <a href="assets/readme/robodojo-camera-replay.webp"><img src="assets/readme/robodojo-camera-replay.webp" width="404" alt="RoboDojo 堆积木尝试中的头部与双腕相机同步回放"></a>
@@ -39,22 +39,15 @@ flowchart LR
     observation --> agent
 ```
 
-🧠 **Agent 规划** — Agent 根据任务与观测选择工具；你可以查看回复与调用记录。  
-🦾 **机器人接入** — 使用已有环境，或为自己的机械臂适配 ROS 2 / SDK。  
-🧩 **工具扩展** — 按任务新增、修改和删除工具，手动验证参数与结果。  
-🔄 **数据 Flywheel** — 记录执行轨迹，将成功轨迹中由机器人动作模型（VLA）生成的动作样本导出为 LeRobot 数据集。
+**🦾 接入设备**　使用已有环境，或适配自己的机械臂。  
+**🧩 扩展工具**　新增、修改和删除工具，手动验证结果。  
+**🔄 积累数据**　将动作模型（VLA）生成的成功轨迹导出为训练数据。
 
 <a id="tutorials"></a>
 
 ## 📚 动手教程
 
-所有教程都在本页，不必从头做完六章。先安装，再选择与你的设备对应的路线。
-
-> [!TIP]
-> **只有电脑：** 01 → 03 的前两步 → 04 的离线练习。  
-> **已有双臂 Franka 工作台：** 01 → 02。  
-> **想接入其他机械臂：** 01 → 03 → 04。  
-> **有 NVIDIA 显卡，想跑仿真：** 01 → 05 → 06。
+以下六章都在本页。先完成安装，再选择与你的设备对应的路线。
 
 <p align="center">
   <a href="#quick-start"><img src="assets/readme/try-tools.svg" width="270" alt="试用已有工具：离线查看夹爪参数，再采集观测"></a>
@@ -62,24 +55,34 @@ flowchart LR
   <a href="#connect-arm"><img src="assets/readme/connect-arm.svg" width="270" alt="接入自己的机械臂：读取关节角，适配 ROS 2 或 SDK"></a>
 </p>
 
-| 本页章节 | 完成后你能做什么 |
+**先选路线**
+
+| 你准备了什么 | 建议阅读顺序 |
 | :--- | :--- |
-| 🚀 [01 · 安装与离线试用](#quick-start) | 安装框架，查看夹爪工具的调用参数。 |
-| 🦾 [02 · 连接双臂 Franka](#dual-franka) | 填写设备配置，采集工作台观测。 |
-| 🔌 [03 · 接入自己的机械臂](#connect-arm) | 注册环境，读取第一个真实关节角。 |
-| 🧩 [04 · 新增、修改和删除工具](#robot-tools) | 编写工具，通过框架调用并验证结果。 |
-| 🧠 [05 · 运行仿真与 Agent](#simulation) | 运行任务，查看回复、工具调用和录像。 |
-| 🔄 [06 · 用 Flywheel 导出数据](#flywheel) | 将成功轨迹中的动作样本导出为训练数据。 |
+| 💻 只有电脑 | **01** 安装 → **03** 样例读数 → **04** 离线工具练习 |
+| 🦾 双臂 Franka 工作台 | **01** 安装 → **02** 采集观测 |
+| 🔌 其他机械臂 | **01** 安装 → **03** 设备接入 → **04** 扩展工具 |
+| 🎮 NVIDIA 显卡与模型 | **01** 安装 → **05** 仿真 → **06** 数据导出 |
+
+<p align="center">
+  <a href="#quick-start">01 安装</a>　/　<a href="#dual-franka">02 Franka</a>　/　<a href="#connect-arm">03 接入设备</a><br>
+  <a href="#robot-tools">04 扩展工具</a>　/　<a href="#simulation">05 运行 Agent</a>　/　<a href="#flywheel">06 导出数据</a>
+</p>
+
+---
 
 <a id="quick-start"></a>
 
 ## 🚀 01 · 安装与离线试用
 
-> **本章目标：** 装好框架，查看“打开左夹爪”需要传什么参数。无需机械臂、显卡或模型账号。
+> [!NOTE]
+> **完成这一章，你会：** 装好框架，查看“打开左夹爪”需要传什么参数。无需机械臂、显卡或模型账号。
 
 ### 1. 安装框架
 
-需要 Linux、Git 和 [uv](https://docs.astral.sh/uv/getting-started/installation/)。uv 用来安装 Python 和依赖；下面让它创建 Python 3.11 环境，项目支持 Python 3.10–3.12。
+**准备：** Linux · Git · [uv](https://docs.astral.sh/uv/getting-started/installation/)
+
+uv 会创建独立的 Python 3.11 环境，并安装项目依赖。
 
 打开终端，把下面整段命令复制进去：
 
@@ -92,9 +95,23 @@ uv pip install -e .
 hvla --env dual_franka --help
 ```
 
-**✅ 检查结果：** 终端显示帮助，里面有 `--robot-config` 和 `--task-id`，说明安装成功，框架找到了双臂 Franka 环境。
+> **✓ 成功标志**
+> 帮助中出现 `--robot-config` 和 `--task-id`，说明框架已找到双臂 Franka。
 
-后续命令都在 `HarnessVLA` 目录中运行。每次新开终端，先进入该目录，再执行 `source .venv/bin/activate`。`.venv` 是本项目的 Python 环境；`hvla` 是框架的启动命令。
+后续命令都在 `HarnessVLA` 目录和已激活的 Python 环境中运行。
+
+<details>
+<summary><strong>💡 新开终端后，怎样继续？</strong></summary>
+
+进入下载好的 `HarnessVLA` 目录，再执行：
+
+```bash
+source .venv/bin/activate
+```
+
+`.venv` 是本项目的 Python 环境，`hvla` 是框架的启动命令。
+
+</details>
 
 ### 2. 查看工具需要什么参数
 
@@ -105,9 +122,11 @@ python -m "$tools" --schema open_gripper
 python -m "$tools" --example open_gripper
 ```
 
-这三条 Python 命令依次做三件事：列出工具、查看 `open_gripper` 的参数要求、打印一份调用示例。`arm` 表示操作哪条机械臂，`left` 是左臂，`right` 是右臂。
+三条命令依次是：**列出工具 → 查看参数 → 打印示例**。
 
-**✅ 检查结果：** 最后一条命令打印：
+`arm` 表示操作哪条机械臂：`left` 是左臂，`right` 是右臂。
+
+**✓ 预期输出**
 
 ```json
 {"primitive": "open_gripper", "params": {"arm": "left"}}
@@ -125,9 +144,12 @@ python -m "$tools" --example open_gripper
 
 ## 🦾 02 · 连接双臂 Franka
 
-> **本章目标：** 用已经部署好的双臂 Franka 工作台，采集一帧相机画面和设备状态。
+> [!NOTE]
+> **完成这一章，你会：** 用已经部署好的双臂 Franka 工作台，采集一帧相机画面和设备状态。
 
-本章需要实际的双臂 Franka、相机，以及已安装的设备驱动、相机服务和 Ray 集群。Ray 在这里负责协调两台控制电脑。如果你还没有这套工作台，可以直接做第三章的离线示例。
+**准备：** 双臂 Franka · 相机 · 已部署的驱动和相机服务 · Ray 集群
+
+Ray 负责协调两台控制电脑。没有这套工作台，直接做[第三章的离线示例](#connect-arm)。
 
 ### 1. 复制设备配置
 
@@ -135,21 +157,27 @@ python -m "$tools" --example open_gripper
 
 ```bash
 mkdir -p local-config
-cp -n environments/real_world/dual_franka/robot_connection_and_control/robot_settings.example.yaml local-config/dual-franka.yaml
+cp -n environments/real_world/dual_franka/robot_connection_and_control/robot_settings.example.yaml \
+  local-config/dual-franka.yaml
 ```
 
 打开 `local-config/dual-franka.yaml`，按实物核对这些字段：
 
-| 配置位置 | 填什么 |
-| --- | --- |
-| `robot.arms.left`、`robot.arms.right` | 各控制节点实际连接的机械臂 IP、夹爪类型和串口。 |
-| `cameras.observation`、`cameras.perception.d455` | 按安装位置填写相机类型和序列号。 |
-| `workspace`、`perception.calibration` | 按工作台实测值填写工作范围和复位位姿。使用像素转三维坐标时，填入标定文件路径。 |
+**① 机械臂与夹爪**  
+`robot.arms.left` · `robot.arms.right`  
+填写各控制电脑连接的机械臂 IP、夹爪类型和串口。
+
+**② 相机**  
+`cameras.observation` · `cameras.perception.d455`  
+按安装位置填写相机类型和序列号。
+
+**③ 工作空间与标定**  
+`workspace` · `perception.calibration`  
+填写实测工作范围和复位位姿。需要像素转三维坐标时，再填标定文件路径。
 
 ### 2. 读取一次画面与状态
 
 在已安装设备依赖的 Python 环境中执行。`--robot-config` 指向刚才的配置文件，`--output-dir` 指定结果保存位置。
-
 
 ```bash
 python -m environments.real_world.dual_franka.run_robot_tools_manually \
@@ -160,12 +188,23 @@ python -m environments.real_world.dual_franka.run_robot_tools_manually \
 
 ### 3. 打开采集结果
 
-**✅ 检查结果：** `logs/first-observation/` 中有 `result.json` 和相机 PNG 图片。打开 JSON 中的 `result` 查看状态，打开图片核对画面是否来自正确的相机。
+结果保存在 `logs/first-observation/`：
+
+- **设备状态：** 打开 `result.json`，查看 `result`。
+- **相机画面：** 打开 PNG，核对相机位置和视角。
+
+> **✓ 成功标志**
+> 能读到设备状态，并看到工作台的正确画面。
+
+<details>
+<summary><strong>🔧 读不到画面或服务没启动？</strong></summary>
 
 | 遇到的问题 | 先检查哪里 |
 | :--- | :--- |
 | 没有相机画面 | 配置中的相机序列号，以及相机连接在哪台电脑上。 |
 | 环境服务没有就绪 | 在控制电脑运行 `ray status`，确认两台电脑都已加入集群。 |
+
+</details>
 
 [📚 返回教程目录](#tutorials)
 
@@ -175,9 +214,12 @@ python -m environments.real_world.dual_franka.run_robot_tools_manually \
 
 ## 🔌 03 · 接入自己的机械臂
 
-> **本章目标：** 让框架读出你的机械臂上一个关节的角度。前两步用样例数据，没有机械臂也能做。
+> [!NOTE]
+> **完成这一章，你会：** 让框架读出你的机械臂上一个关节的角度。前两步用样例数据，没有机械臂也能做。
 
-这里用 `my_arm` 作为新设备的名字。先运行项目自带的例子，再把读数来源换成真实设备。设备提供 ROS 2 接口时做第 3 步；只提供厂商 SDK 时做第 4 步，二选一。
+本章用 `my_arm` 作为新设备名。先跑样例，再换成真实读数。
+
+**操作路线：** 复制示例 → 读取样例 → 选择 **ROS 2** 或 **厂商 SDK** 接入。
 
 ### 1. 注册机械臂示例
 
@@ -188,15 +230,21 @@ cp -rT --no-clobber examples/my_arm environments/real_world/my_arm
 hvla --env my_arm --help
 ```
 
-首次练习使用尚不存在的 `my_arm` 目录，避免与自己的代码混在一起。**✅ 检查结果：** 帮助中出现 `--robot-config` 和 `--live`。
+首次练习使用尚不存在的 `my_arm` 目录。
+
+> **✓ 成功标志**
+> 帮助中出现 `--robot-config` 和 `--live`。
 
 打开复制出来的目录，先认识这三个文件：
 
-| 文件 | 它负责什么 | 什么时候改 |
-| :--- | :--- | :--- |
-| `robot_settings.yaml` | 保存关节名称和数据来源。 | 换设备、关节或 ROS 2 话题时。 |
-| `read_joint_position.py` | 从设备读取数据，按关节名找角度。 | 换厂商 SDK 或设备通信方式时。 |
-| `register_robot_environment.py` | 把配置、读取函数和工具接到框架里。 | 增加工具或启动参数时。 |
+**改关节名和数据来源**  
+`robot_settings.yaml`
+
+**改设备读取方式或厂商 SDK**  
+`read_joint_position.py`
+
+**增加工具或启动参数**  
+`register_robot_environment.py`
 
 ### 2. 用样例验证工具
 
@@ -204,7 +252,9 @@ hvla --env my_arm --help
 python -m environments.real_world.my_arm
 ```
 
-这条命令调用 `read_joint_position` 工具，按配置读取肘关节。**✅ 检查结果：**
+这条命令调用 `read_joint_position`，按配置读取肘关节。
+
+**✓ 预期输出**
 
 ```json
 {"joint": "elbow_joint", "angle_rad": 0.42, "source": "sample"}
@@ -212,11 +262,12 @@ python -m environments.real_world.my_arm
 
 `joint` 是关节名，`angle_rad` 是弧度值，`source: sample` 表示数据来自样例文件。
 
-试着打开 `environments/real_world/my_arm/robot_settings.yaml`，把 `joint_name` 改成 `shoulder_joint`，再次运行应得到 `0.15`。验证后改回 `elbow_joint`，方便继续下一章。
+> **动手试一下**
+> 在 `robot_settings.yaml` 中把 `joint_name` 改成 `shoulder_joint`，再次运行应得到 `0.15`。验证后改回 `elbow_joint`。
 
 <a id="live-joint-state"></a>
 
-### 3. 换成自己的真机话题
+### 3. 连接真机 · ROS 2 路线
 
 ROS 2 的“话题”可以理解为一条有名字的数据通道。机械臂驱动持续向它发送关节状态，框架从中读取一条消息。
 
@@ -241,33 +292,53 @@ source .venv/bin/activate
 python -m environments.real_world.my_arm --live
 ```
 
-**✅ 检查结果：** 返回值的 `source` 为 `ros2`。让机械臂保持静止，对照消息中的 `name` 与 `position`：如果关节名在 `name` 的第 2 项，它的弧度值就在 `position` 的第 2 项，应与工具返回的 `angle_rad` 一致。
+> **✓ 成功标志**
+> 返回值的 `source` 为 `ros2`，`angle_rad` 与设备发布的角度一致。
+
+让机械臂保持静止再核对读数。`name` 和 `position` 一一对应：关节名在第 2 项，角度也在第 2 项。
 
 读数超时先检查设备驱动和话题名；找不到关节则检查 `joint_name` 是否与消息中的名字完全一致。
 
-### 4. 只有厂商 SDK 时改哪里
+### 4. 连接真机 · 厂商 SDK 路线
 
 SDK 就是厂商提供的编程接口，用它可以连接设备、读取状态或发送动作。
 
-打开 `environments/real_world/my_arm/read_joint_position.py`，修改 `read_joint_state` 中读取真机的部分，保留读取样例文件的部分。在该分支连接厂商 SDK，读取一帧实测关节位置，按相同顺序返回关节名称和角度。如果 SDK 返回度数，先用 `math.radians` 转为弧度。例如某台设备读到两个关节时，适配函数应返回这种结构：
+打开 `environments/real_world/my_arm/read_joint_position.py`，找到 `read_joint_state`。
+
+1. 保留读取样例文件的部分。
+2. 将真机读取部分改为调用厂商 SDK。
+3. 返回关节名称和对应角度；若 SDK 返回度数，用 `math.radians` 转为弧度。
+
+例如，读到两个关节后，应返回这样的结构：
 
 ```python
 {"name": ["shoulder_joint", "elbow_joint"], "position": [0.15, 0.42]}
 ```
 
-把 SDK 需要的地址或串口加入自己的 YAML，在 `register_robot_environment.py` 的工具方法里传给读取函数，并把真机结果中的来源改为 `sdk`。安装对应的 SDK 后用同一个 `--live` 命令对照厂商控制台读数。**✅ 检查结果：** 返回的关节名称和角度与厂商控制台一致，来源为 `sdk`。
+把设备地址或串口写入 `robot_settings.yaml`，在 `register_robot_environment.py` 中传给读取函数。将真机结果的 `source` 改为 `sdk`。
 
-### 从读取状态到执行任务
+安装厂商 SDK 后，运行同一个 `--live` 命令。
 
-接下来按任务需要选择模块。以双臂 Franka 为例：
+> **✓ 成功标志**
+> 关节名称和角度与厂商控制台一致，`source` 为 `sdk`。
 
-| 想增加什么 | 在环境包里看哪里 | 怎样验收 |
-| --- | --- | --- |
-| 控制夹爪 | `robot_connection_and_control/` 调用 SDK，`planner_tools/` 注册动作并采集执行后的状态。 | 发出一次张开指令，比较动作前后的实际开度，检查超时如何返回。 |
-| 使用相机 | `robot_observations/` 保存图像、相机名和坐标系。 | 打开保存的首帧，核对相机方向；需要三维定位时，再检查标定结果。 |
-| 让规划器执行任务 | `robot_tasks/` 定义目标与成功条件，`planner_prompts/` 写操作约束，在环境入口组装工具。 | 选择一个可测量的目标，把最终设备读数与成功条件对照。 |
+<details>
+<summary><strong>🦾 读到状态后，怎样增加相机和动作？</strong></summary>
 
-[查看双臂 Franka 的完整实现](environments/real_world/dual_franka/)。
+以双臂 Franka 为例，按任务需要补齐以下模块：
+
+**控制夹爪**  
+在 `robot_connection_and_control/` 调用 SDK，在 `planner_tools/` 注册动作。先发一次张开指令，对照实际开度，并检查超时结果。
+
+**接入相机**  
+在 `robot_observations/` 保存图像、相机名和坐标系。先核对首帧方向；需要三维定位时，再检查标定结果。
+
+**定义任务**  
+在 `robot_tasks/` 定义目标和成功条件，在 `planner_prompts/` 写操作约束。用最终设备读数核对任务是否完成。
+
+[查看双臂 Franka 实现](environments/real_world/dual_franka/)
+
+</details>
 
 [📚 返回教程目录](#tutorials) · [🧩 继续：给机械臂增加工具](#robot-tools)
 
@@ -277,7 +348,8 @@ SDK 就是厂商提供的编程接口，用它可以连接设备、读取状态�
 
 ## 🧩 04 · 新增、修改和删除工具
 
-> **本章目标：** 写一个工具，让调用者选择返回弧度还是角度，再练习修改和删除它。离线部分只需要电脑。
+> [!NOTE]
+> **完成这一章，你会：** 写一个工具，让调用者选择返回弧度还是角度，再练习修改和删除它。离线部分只需要电脑。
 
 先完成第三章的前两步，确认 `my_arm` 能返回 `0.42` 弧度。本章把它换算成 `24.0642` 度；一个“工具”就是框架能按名字调用的 Python 函数。
 
@@ -306,7 +378,15 @@ from typing import Literal
         return ToolResult(data={"joint": name, "angle": round(angle, 4), "unit": unit, "source": "ros2" if self.live else "sample"})
 ```
 
-`@tool` 把方法标记为工具，`readonly=True` 表示它只读取状态。框架会把方法名当作工具名，把三引号中的一句话当作工具说明；`Literal` 限定了 `unit` 的两个可选值。
+<details>
+<summary><strong>💡 这几个标记是什么意思？</strong></summary>
+
+- `@tool`：把方法标记为工具；再用 `add_tool` 加入工具集。
+- `readonly=True`：声明这个工具只读取状态。
+- `Literal["rad", "deg"]`：单位只能选弧度或角度。
+- 方法名与三引号中的说明：告诉框架工具叫什么、做什么。
+
+</details>
 
 ### 2. 注册并调用
 
@@ -316,7 +396,9 @@ from typing import Literal
         self.add_tool(self.read_joint_angle)
 ```
 
-确认 `robot_settings.yaml` 中的 `joint_name` 为 `elbow_joint`。把下面整段命令复制到终端，包括首行 `python -` 和最后一行 `PY`。它会加载 `my_arm`、调用新工具，再检查结果；重点看 `execute_tool` 这一行的工具名和参数。
+先确认 `robot_settings.yaml` 中的 `joint_name` 为 `elbow_joint`。
+
+下面的脚本会**加载设备 → 调用工具 → 检查结果**。复制完整代码块，包括首尾的 `PY`；调用工具的是 `execute_tool` 那一行。
 
 ```bash
 python - <<'PY'
@@ -342,32 +424,44 @@ with closing(get_toolkit("my_arm", runtime_kwargs=runtime, dashboard_events=even
 PY
 ```
 
-**✅ 检查结果：** 终端打印下面的内容，命令正常结束。两个 `assert` 用来自动检查是否报错、角度是否正确。
+**✓ 预期输出**
+
+两个 `assert` 自动检查是否报错、角度是否正确，通过后命令正常结束。
 
 ```json
 {"joint": "elbow_joint", "angle": 24.0642, "unit": "deg", "source": "sample"}
 ```
 
-可以在同一个脚本里尝试两种参数：
+<details>
+<summary><strong>🧪 可选练习：换单位，或传一个错误参数</strong></summary>
 
-| 传给 `execute_tool` 的参数 | 应看到什么 | 怎样检查 |
-| :--- | :--- | :--- |
-| `{"unit": "rad"}` | `angle` 为 `0.42`。 | 把最后一行断言中的 `24.0642` 改成 `0.42`。 |
-| `{"unit": "invalid"}` | `error` 提示单位不合法。 | 此时成功断言会失败，这是预期结果。 |
+**改为弧度**  
+传入 `{"unit": "rad"}`，并把最后一行断言中的 `24.0642` 改成 `0.42`。结果的 `angle` 应为 `0.42`。
 
-练习后把参数与断言恢复为上面的角度示例。
+**试试错误参数**  
+传入 `{"unit": "invalid"}`，结果会包含 `error`，成功断言也会失败。这是预期结果。
+
+练习后恢复角度示例的参数与断言。
+
+</details>
 
 ### 3. 修改工具
 
 直接编辑 `read_joint_angle` 的参数、返回值或实现，重新启动命令即可。比如想提高显示精度，把 `round(angle, 4)` 改为 `round(angle, 6)`，同时将验证值改成 `24.064227`。
 
-**✅ 检查结果：** 再次执行调用脚本，角度变成 `24.064227`。
+> **✓ 成功标志**
+> 再次运行调用脚本，角度变成 `24.064227`。
 
 如果程序已经在运行，也可以用 `toolkit.replace_tool(new_tool)` 替换工具；新工具需与原工具同名。
 
 ### 4. 删除工具
 
-删除构造函数中的 `self.add_tool(self.read_joint_angle)`，该工具就不会注册。再次运行第二步的脚本，返回 `unknown tool: read_joint_angle`，后面的成功断言会失败。这说明工具已经移除。确认没有其他调用后，再删除这个方法及不再使用的导入。
+删除构造函数中的 `self.add_tool(self.read_joint_angle)`，再运行第 2 步的脚本。
+
+> **✓ 成功标志**
+> 返回 `unknown tool: read_joint_angle`，成功断言失败，说明工具已移除。
+
+确认没有其他调用后，再删除方法和不再使用的导入。
 
 若要在运行中的工具集里移除工具，可在第二步脚本的 `execute_tool` 前加入 `toolkit.remove_tool("read_joint_angle")`，验证同样的结果。
 
@@ -375,9 +469,15 @@ PY
 
 如果做过删除练习，先恢复第 1、2 步的导入、方法和注册，并移除调用脚本中的 `remove_tool`。
 
-ROS 2 设备按[连接真机话题的步骤](#live-joint-state)启动状态发布程序；SDK 设备沿用第三章验证过的连接配置。在第二步脚本中把 `parser.parse_args([])` 改为 `parser.parse_args(["--live"])`，并移除固定样例值的断言。核对 `source` 与接入方式一致：ROS 2 为 `ros2`，厂商 SDK 为 `sdk`。将角度与厂商控制台的同一关节对照。
+1. **连接设备：** ROS 2 设备按[真机读取步骤](#live-joint-state)启动驱动；SDK 设备沿用第三章的配置。
+2. **开启真机读取：** 将第 2 步脚本中的 `parser.parse_args([])` 改为 `parser.parse_args(["--live"])`。
+3. **核对读数：** 移除固定样例角度的断言，和厂商控制台对照同一关节。
 
-### 6. 增加运动工具时接哪里
+> **✓ 成功标志**
+> 角度与设备一致，来源与接口一致：ROS 2 为 `ros2`，厂商 SDK 为 `sdk`。
+
+<details>
+<summary><strong>🦾 进阶：增加夹爪开合等运动工具</strong></summary>
 
 夹爪开合等动作工具使用 `@tool` 注册，由方法调用设备控制接口。工具集的 `get_env_state` 负责在动作后读取并保存新的观测。关节示例只实现了读取工具，新增运动前还需补齐这一方法以及取消、超时和设备错误的处理。
 
@@ -389,6 +489,8 @@ ROS 2 设备按[连接真机话题的步骤](#live-joint-state)启动状态发�
 
 对自己的设备实现后，先手动调用一个动作，比较前后读数，再让规划器选择调用。
 
+</details>
+
 [📚 返回教程目录](#tutorials) · [🧠 继续：在仿真中运行 Agent](#simulation)
 
 ---
@@ -397,9 +499,12 @@ ROS 2 设备按[连接真机话题的步骤](#live-joint-state)启动状态发�
 
 ## 🧠 05 · 运行仿真与 Agent
 
-> **本章目标：** 让 Agent 在虚拟场景里执行一次任务，随后回看动作、回复和工具调用。
+> [!NOTE]
+> **完成这一章，你会：** 让 Agent 在虚拟场景里执行一次任务，随后回看动作、回复和工具调用。
 
-需要 Linux、NVIDIA 显卡、兼容显卡驱动的 PyTorch，以及 Anthropic API 账号与密钥。还要准备两套模型文件：Pi0.5 是本例使用的 VLA，负责预测机器人动作，SAM3 负责图像分割。模型文件不包含在基础安装中。
+**准备：** Linux · NVIDIA 显卡 · 兼容的 PyTorch · Anthropic API 账号与密钥
+
+还需要两套模型文件：**Pi0.5** 预测动作，**SAM3** 分割图像。它们不包含在基础安装中。
 
 ### 1. 安装仿真环境
 
@@ -415,9 +520,16 @@ hvla --env libero --help
 
 ### 2. 填写模型路径与账号信息
 
-**Pi0.5：** 官方 LIBERO 权重来源见 [OpenPI 的 LIBERO 示例](https://github.com/Physical-Intelligence/openpi/blob/main/examples/libero/README.md)，发布位置为 `gs://openpi-assets/checkpoints/pi05_libero/`。当前推理后端需要已转换的 PyTorch 权重及配套的归一化参数；官方原始 JAX 目录不能直接作为本例的模型目录。本节从你已准备好兼容权重开始，尚未提供 JAX 权重的转换教程。
+**动作模型 · Pi0.5**
 
-**SAM3：** 在 [Meta 的模型页面](https://huggingface.co/facebook/sam3)申请访问权限。获批后，使用该账号的 Hugging Face 令牌登录并下载：
+官方权重来源：[OpenPI LIBERO 示例](https://github.com/Physical-Intelligence/openpi/blob/main/examples/libero/README.md)，发布位置为 `gs://openpi-assets/checkpoints/pi05_libero/`。
+
+> [!IMPORTANT]
+> 本例需要已转换的 **PyTorch 权重及配套归一化参数**。原始 JAX 目录不能直接使用；本页尚未包含权重转换教程，请先准备兼容权重再继续。
+
+**视觉模型 · SAM3**
+
+在 [Meta 模型页面](https://huggingface.co/facebook/sam3)申请权限。获批后，用同一账号的 Hugging Face 令牌登录并下载：
 
 ```bash
 uvx --from huggingface-hub hf auth login
@@ -464,7 +576,14 @@ hvla --env libero --libero-type pro --suite libero_object_swap --task 2 --seed 0
 | Agent 的回复、调用了什么工具 | 同目录下的 `transcript_*.json` |
 | 为什么启动或执行失败 | 同目录下的 `run.log` |
 
-**✅ 判断任务是否成功：** 打开 `logs/first-libero/states.json`，查看 `steps` 数组最后一项的 `terminated`。值为 `true` 表示环境判定成功，`false` 表示尚未成功。Agent 调用 `finish` 只表示它结束了规划，任务是否成功以环境结果为准。
+**判断任务是否成功**
+
+打开 `logs/first-libero/states.json`，找到 `steps` 数组最后一项的 `terminated`：
+
+- `true`：环境判定成功。
+- `false`：尚未成功。
+
+Agent 调用 `finish` 表示结束规划；任务成功与否以环境结果为准。
 
 <a id="agent-records"></a>
 
@@ -492,7 +611,8 @@ hvla --env libero --libero-type pro --planner claude_code --model "$PLANNER_MODE
 
 ## 🔄 06 · 用 Flywheel 导出训练数据
 
-> **本章目标：** 把机器人执行任务的过程保存下来，转成可用于训练的数据。
+> [!NOTE]
+> **完成这一章，你会：** 把机器人执行任务的过程保存下来，转成可用于训练的数据。
 
 Flywheel 是项目里的轨迹处理工具。这里会把成功轨迹中的 VLA 动作样本导出为 LeRobot 数据集。先完成第五章，确认仿真和模型能正常运行。
 
@@ -519,7 +639,10 @@ harnessvla-flywheel --vla --input-root logs/recorded-libero --output-dir exports
 
 ### 3. 检查导出结果
 
-**✅ 检查结果：** 打开 `exports/first-libero/report.json`，核对导出的样本数量。如果没有导出样本，先检查任务是否成功、是否加了 `--record-trajectory`，以及任务是否产生过 VLA 动作。
+> **✓ 成功标志**
+> `exports/first-libero/report.json` 中记录了导出的样本数量。
+
+如果样本数为零，依次检查：任务是否成功、是否开启 `--record-trajectory`、是否产生过 VLA 动作。
 
 [📚 返回教程目录](#tutorials)
 
@@ -532,7 +655,6 @@ harnessvla-flywheel --vla --input-root logs/recorded-libero --output-dir exports
 **🦾 真机**　[单臂 Franka](environments/real_world/franka/) · [双臂 Franka](environments/real_world/dual_franka/) · [YAM](environments/real_world/yam/)
 
 各环境按设备、模型和相机分别配置。[双臂 Franka 配置示例](#dual-franka)
-
 
 ---
 
