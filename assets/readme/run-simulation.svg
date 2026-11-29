@@ -1,12 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 246" role="img" aria-labelledby="title">
-<title id="title">运行仿真任务。NVIDIA GPU。准备场景与策略，查看执行过程和录像。</title>
-<rect x="1" y="1" width="418" height="228" rx="16" fill="#f1f7f3" stroke="#ccded3"/>
-<g fill="none" stroke="#1e5545" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m50 26 22 13v25L50 77 28 64V39zm-22 13 22 13 22-13M50 52v25m0-51v26"/></g>
-<g font-family="Arial,'Noto Sans CJK SC',sans-serif">
-<text x="388" y="50" text-anchor="end" fill="#4d6b60" font-size="17">NVIDIA GPU</text>
-<text x="28" y="115" fill="#122c23" font-size="29" font-weight="700">运行仿真任务</text>
-<text x="29" y="154" fill="#4b6559" font-size="21">准备场景与策略</text>
-<text x="29" y="185" fill="#4b6559" font-size="21">查看执行过程和录像</text>
-</g>
-<circle cx="376" cy="183" r="18" fill="#173e31"/><path d="M368 183h15m-6-6 6 6-6 6" fill="none" stroke="#b1f5d3" stroke-width="2"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 276" role="img" aria-labelledby="title"><title id="title">运行仿真任务</title><rect x="1" y="1" width="418" height="258" rx="20" fill="#eff9ff" stroke="#0284c7" stroke-opacity=".18"/><rect x="25" y="25" width="60" height="60" rx="17" fill="#0284c7"/><g transform="translate(37 37) scale(1.125)" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m16 2 13 7v14l-13 7-13-7V9Zm0 14v14M3 9l13 7 13-7M9 6l13 7"/></g><g font-family="Inter,Arial,Noto Sans CJK SC,sans-serif"><text x="388" y="68" text-anchor="end" font-size="40" font-weight="700" fill="#0284c7" opacity=".2">02</text><text x="25" y="127" fill="#172033" font-size="29" font-weight="700">运行仿真任务</text><text x="26" y="166" fill="#536078" font-size="20">配置场景、模型与 Agent</text><text x="26" y="196" fill="#536078" font-size="20">回看动作与执行记录</text><text x="26" y="235" fill="#0284c7" font-size="18" font-weight="600">打开教程</text></g><path d="M360 229h28m-8-8 8 8-8 8" fill="none" stroke="#0284c7" stroke-width="2.5" stroke-linecap="round"/></svg>

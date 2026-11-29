@@ -1,12 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 246" role="img" aria-labelledby="title">
-<title id="title">试用已有工具。电脑即可。查看夹爪参数，再采集第一帧观测。</title>
-<rect x="1" y="1" width="418" height="228" rx="16" fill="#f1f7f3" stroke="#ccded3"/>
-<g fill="none" stroke="#1e5545" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="30" y="30" width="42" height="33" rx="5"/><path d="m40 40 7 7-7 7m15 0h9"/></g>
-<g font-family="Arial,'Noto Sans CJK SC',sans-serif">
-<text x="388" y="50" text-anchor="end" fill="#4d6b60" font-size="17">电脑即可</text>
-<text x="28" y="115" fill="#122c23" font-size="29" font-weight="700">试用已有工具</text>
-<text x="29" y="154" fill="#4b6559" font-size="21">查看夹爪参数</text>
-<text x="29" y="185" fill="#4b6559" font-size="21">再采集第一帧观测</text>
-</g>
-<circle cx="376" cy="183" r="18" fill="#173e31"/><path d="M368 183h15m-6-6 6 6-6 6" fill="none" stroke="#b1f5d3" stroke-width="2"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 276" role="img" aria-labelledby="title"><title id="title">试用已有工具</title><rect x="1" y="1" width="418" height="258" rx="20" fill="#eef2ff" stroke="#4f46e5" stroke-opacity=".18"/><rect x="25" y="25" width="60" height="60" rx="17" fill="#4f46e5"/><g transform="translate(37 37) scale(1.125)" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="26" height="22" rx="5"/><path d="m9 12 4 4-4 4m9 0h5"/></g><g font-family="Inter,Arial,Noto Sans CJK SC,sans-serif"><text x="388" y="68" text-anchor="end" font-size="40" font-weight="700" fill="#4f46e5" opacity=".2">01</text><text x="25" y="127" fill="#172033" font-size="29" font-weight="700">试用已有工具</text><text x="26" y="166" fill="#536078" font-size="20">查看工具参数与调用示例</text><text x="26" y="196" fill="#536078" font-size="20">只需电脑，即可开始</text><text x="26" y="235" fill="#4f46e5" font-size="18" font-weight="600">打开教程</text></g><path d="M360 229h28m-8-8 8 8-8 8" fill="none" stroke="#4f46e5" stroke-width="2.5" stroke-linecap="round"/></svg>

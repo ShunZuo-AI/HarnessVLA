@@ -1,12 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 246" role="img" aria-labelledby="title">
-<title id="title">接入自己的机械臂。自己的设备。从读取一个关节开始，连接 ROS 2 或厂商 SDK。</title>
-<rect x="1" y="1" width="418" height="228" rx="16" fill="#f1f7f3" stroke="#ccded3"/>
-<g fill="none" stroke="#1e5545" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M25 70h52M35 70V55l17-23 18 8 4 13m-7 0 3 10h11l4-10"/><circle cx="52" cy="32" r="6"/><circle cx="35" cy="55" r="5"/></g>
-<g font-family="Arial,'Noto Sans CJK SC',sans-serif">
-<text x="388" y="50" text-anchor="end" fill="#4d6b60" font-size="17">自己的设备</text>
-<text x="28" y="115" fill="#122c23" font-size="29" font-weight="700">接入自己的机械臂</text>
-<text x="29" y="154" fill="#4b6559" font-size="21">从读取一个关节开始</text>
-<text x="29" y="185" fill="#4b6559" font-size="21">连接 ROS 2 或厂商 SDK</text>
-</g>
-<circle cx="376" cy="183" r="18" fill="#173e31"/><path d="M368 183h15m-6-6 6 6-6 6" fill="none" stroke="#b1f5d3" stroke-width="2"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 276" role="img" aria-labelledby="title"><title id="title">接入自己的机械臂</title><rect x="1" y="1" width="418" height="258" rx="20" fill="#f5f0ff" stroke="#7c3aed" stroke-opacity=".18"/><rect x="25" y="25" width="60" height="60" rx="17" fill="#7c3aed"/><g transform="translate(37 37) scale(1.125)" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 25h24M8 25v-6l8-12 8 5 2 5M5 25v-3m7 3v-3m11-5 3 4 4-2"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="19" r="2.5"/><circle cx="24" cy="12" r="2"/></g><g font-family="Inter,Arial,Noto Sans CJK SC,sans-serif"><text x="388" y="68" text-anchor="end" font-size="40" font-weight="700" fill="#7c3aed" opacity=".2">03</text><text x="25" y="127" fill="#172033" font-size="29" font-weight="700">接入自己的机械臂</text><text x="26" y="166" fill="#536078" font-size="20">从读取第一个关节角开始</text><text x="26" y="196" fill="#536078" font-size="20">适配 ROS 2 或厂商 SDK</text><text x="26" y="235" fill="#7c3aed" font-size="18" font-weight="600">打开教程</text></g><path d="M360 229h28m-8-8 8 8-8 8" fill="none" stroke="#7c3aed" stroke-width="2.5" stroke-linecap="round"/></svg>
