@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 340" role="img" aria-labelledby="title desc">
+<title id="title">HarnessVLA</title><desc id="desc">机器人任务执行框架。Agent 调用工具，机器人执行动作并返回观测。</desc>
+<rect width="600" height="340" rx="18" fill="#101e23"/>
+<g font-family="Inter,Arial,'Noto Sans CJK SC',sans-serif">
+<text x="32" y="102" fill="#f6f9f7" font-size="68" font-weight="700" letter-spacing="-3">Harness<tspan fill="#b1f5d3">VLA</tspan></text>
+<text x="35" y="150" fill="#c0d2cd" font-size="25">机器人任务执行框架</text>
+<path d="M34 186H566" stroke="#34484b"/>
+<g font-size="24" fill="#eef7f2" text-anchor="middle"><text x="105" y="235">Agent 规划</text><text x="300" y="235">工具调用</text><text x="500" y="235">机器人动作</text></g>
+<g fill="none" stroke="#b1f5d3" stroke-width="2"><path d="M176 227h54m-8-6 8 6-8 6M370 227h54m-8-6 8 6-8 6M500 254v40H105v-40m-6 8 6-8 6 8"/></g>
+<rect x="169" y="277" width="264" height="34" fill="#101e23"/><text x="300" y="302" fill="#a3bcb5" font-size="22" text-anchor="middle">相机画面与执行结果</text></g>
+</svg>

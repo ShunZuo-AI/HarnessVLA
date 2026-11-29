@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 370" role="img" aria-labelledby="title desc">
+<title id="title">HarnessVLA</title><desc id="desc">机器人任务执行框架。规划器根据观测调用工具，工具执行动作后返回新的观测。</desc>
+<defs><pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="#ffffff" stroke-opacity=".035"/></pattern></defs>
+<rect width="1200" height="370" rx="18" fill="#101e23"/><rect width="1200" height="370" rx="18" fill="url(#grid)"/>
+<g font-family="Inter,Arial,'Noto Sans CJK SC',sans-serif">
+<text x="54" y="123" fill="#f6f9f7" font-size="88" font-weight="700" letter-spacing="-4">Harness<tspan fill="#b1f5d3">VLA</tspan></text>
+<text x="58" y="175" fill="#c0d2cd" font-size="25" letter-spacing="3">机器人任务执行框架</text>
+<path d="M56 222H1144" stroke="#34484b"/>
+<g font-size="23" fill="#eef7f2" text-anchor="middle"><text x="130" y="274">任务指令</text><text x="432" y="274">Agent 规划</text><text x="738" y="274">工具调用</text><text x="1063" y="274">机器人动作</text></g>
+<g stroke="#b1f5d3" stroke-width="2" fill="none"><path d="M210 266H320m-8-6 8 6-8 6M522 266H628m-8-6 8 6-8 6M828 266H945m-8-6 8 6-8 6"/><path d="M1063 289v34H432v-34m-6 8 6-8 6 8" stroke="#627e79"/></g>
+<rect x="627" y="309" width="230" height="28" rx="14" fill="#101e23"/><text x="742" y="330" fill="#a3bcb5" font-size="18" text-anchor="middle">相机画面与执行结果</text></g>
+<g transform="translate(953 60)" fill="none" stroke="#b1f5d3" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+<path d="M0 108h153M27 108V89l39-48 42 15 11 28"/><circle cx="66" cy="41" r="13" fill="#101e23"/><circle cx="28" cy="88" r="9" fill="#101e23"/><circle cx="108" cy="56" r="7" fill="#101e23"/><path d="m108 87 9 13 13-3 6-15m-19 18 7 13" stroke-width="3"/><path d="M9 108V93m37 15V93" stroke="#627e79"/></g></svg>

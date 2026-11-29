@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 246" role="img" aria-labelledby="title">
+<title id="title">接入自己的机械臂。自己的设备。从读取一个关节开始，连接 ROS 2 或厂商 SDK。</title>
+<rect x="1" y="1" width="418" height="228" rx="16" fill="#f1f7f3" stroke="#ccded3"/>
+<g fill="none" stroke="#1e5545" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M25 70h52M35 70V55l17-23 18 8 4 13m-7 0 3 10h11l4-10"/><circle cx="52" cy="32" r="6"/><circle cx="35" cy="55" r="5"/></g>
+<g font-family="Arial,'Noto Sans CJK SC',sans-serif">
+<text x="388" y="50" text-anchor="end" fill="#4d6b60" font-size="17">自己的设备</text>
+<text x="28" y="115" fill="#122c23" font-size="29" font-weight="700">接入自己的机械臂</text>
+<text x="29" y="154" fill="#4b6559" font-size="21">从读取一个关节开始</text>
+<text x="29" y="185" fill="#4b6559" font-size="21">连接 ROS 2 或厂商 SDK</text>
+</g>
+<circle cx="376" cy="183" r="18" fill="#173e31"/><path d="M368 183h15m-6-6 6 6-6 6" fill="none" stroke="#b1f5d3" stroke-width="2"/>
+</svg>

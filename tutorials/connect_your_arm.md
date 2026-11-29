@@ -4,7 +4,7 @@
 
 ## 1. 安装并注册示例
 
-在下载好的 HarnessVLA 仓库根目录打开 Linux 终端，执行：
+准备好 [uv](https://docs.astral.sh/uv/getting-started/installation/)，在下载好的 HarnessVLA 仓库根目录打开 Linux 终端，执行：
 
 ```bash
 uv venv --python 3.11
@@ -14,7 +14,7 @@ cp -rT --no-clobber examples/my_arm environments/real_world/my_arm
 hvla --env my_arm --help
 ```
 
-已有基础环境可直接激活。首次练习使用空闲的 `my_arm` 目录名。帮助中应出现 `--robot-config` 和 `--live`。框架会按包名发现环境，入口文件 `__init__.py` 导出了环境和工具两个工厂。
+已有基础环境可直接激活。首次练习使用空闲的 `my_arm` 目录名。帮助中应出现 `--robot-config` 和 `--live`。
 
 ## 2. 用样例验证工具
 
@@ -76,3 +76,5 @@ python -m environments.real_world.my_arm --live
 | 让规划器执行任务 | `robot_tasks/` 定义目标与成功条件，`planner_prompts/` 写操作约束，在环境入口组装工具。 | 选择一个可测量的目标，把最终设备读数与成功条件对照。 |
 
 [查看双臂 Franka 的完整实现](../environments/real_world/dual_franka/)。
+
+下一步可以跟着[新增、修改和删除工具](manage_robot_tools.md)，为这个示例增加可选单位的关节读取工具。
